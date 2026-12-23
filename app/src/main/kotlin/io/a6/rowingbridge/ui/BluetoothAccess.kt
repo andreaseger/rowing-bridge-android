@@ -3,6 +3,7 @@ package io.a6.rowingbridge.ui
 import android.Manifest
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,7 +40,13 @@ fun rememberBluetoothAccess(bluetooth: BluetoothFinder): (action: () -> Unit) ->
         }
 
     fun continueWithPermission() {
-        if (bluetooth.isEnabled) pending() else turnOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        if (bluetooth.isEnabled) return pending()
+        try {
+            turnOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        } catch (_: ActivityNotFoundException) {
+            // Some systems can't ask. The search then reports that Bluetooth is off.
+            pending()
+        }
     }
 
     val permission =

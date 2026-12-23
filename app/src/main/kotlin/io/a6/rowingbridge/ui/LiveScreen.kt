@@ -108,7 +108,7 @@ private fun Panels(
 ) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     StrokesPanel(view, settings.targets, Modifier.fillMaxWidth().weight(1.1f))
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ForcePanel(view.forceCurve, view.previousForceCurve, Modifier.weight(2f).fillMaxHeight())
+        ForcePanel(view.forceCurve, view.previousForceCurve, Modifier.weight(1.6f).fillMaxHeight())
         PacePanel(view, settings.targets, Modifier.weight(1f).fillMaxHeight())
     }
     if (!large) return@Column

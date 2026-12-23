@@ -12,6 +12,8 @@ watch can record the session. Native Android version of [rowing-bridge](https://
   the end. The layout adapts to phones and tablets in both orientations.
 - Sessions can be recorded to a JSON file.
 
+![Live screen](assets/live.png)
+
 ## Requirements
 
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support

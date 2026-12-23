@@ -122,7 +122,7 @@ class Bridge(
         val session = Session(recorder = if (settings.value.record) Recorder() else null)
         this.session = session
         liveState.value = LiveView()
-        phaseState.value = Phase.Connecting(rower.name)
+        phaseState.value = Phase.Connecting(rower.name, found = picked != null)
         val previous = job
         job =
             scope.launch {
