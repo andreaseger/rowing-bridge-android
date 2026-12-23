@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import io.a6.rowingbridge.session.Metric
 import io.a6.rowingbridge.session.SessionTracker
 import io.a6.rowingbridge.session.formatDecimal
 import io.a6.rowingbridge.session.formatInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Made to be read from the rowing seat and never touched; tablets get the extra panels. */
@@ -57,6 +59,7 @@ fun LiveScreen(
     settings: Settings,
     rowerConnected: Boolean,
     ant: AntStatus,
+    onAllowStick: () -> Unit,
     onStop: () -> Unit,
 ) = BoxWithConstraints(
     Modifier
@@ -72,7 +75,7 @@ fun LiveScreen(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 gauge(Modifier.fillMaxSize().padding(4.dp))
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusLights(rowerConnected, ant, settings.record)
+                    StatusLights(rowerConnected, ant, settings.record, onAllowStick)
                 }
                 HoldToStop(onStop, Modifier.align(Alignment.BottomStart).padding(10.dp))
             }
@@ -89,7 +92,7 @@ fun LiveScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StatusLights(rowerConnected, ant, settings.record)
+                StatusLights(rowerConnected, ant, settings.record, onAllowStick)
                 Box(Modifier.weight(1f))
                 HoldToStop(onStop)
             }
@@ -137,13 +140,15 @@ private fun StatusLights(
     rowerConnected: Boolean,
     ant: AntStatus,
     recording: Boolean,
+    onAllowStick: () -> Unit,
 ) {
     Light(if (rowerConnected) palette.power else palette.alert, if (rowerConnected) "Rower" else "Reconnecting")
     when (ant) {
         AntStatus.ON_AIR -> Light(palette.power, "ANT+")
         AntStatus.READY -> Light(palette.distance, "ANT+")
         AntStatus.ERROR -> Light(palette.alert, "ANT+")
-        AntStatus.NO_STICK, AntStatus.NEEDS_PERMISSION -> Light(palette.trackMajor, "No ANT+")
+        AntStatus.NO_STICK -> Light(palette.trackMajor, "No ANT+")
+        AntStatus.NEEDS_PERMISSION -> Light(palette.distance, "Allow ANT+", Modifier.clickable(onClick = onAllowStick))
     }
     if (recording) Light(palette.alert, "Rec")
 }
@@ -152,12 +157,13 @@ private fun StatusLights(
 private fun Light(
     color: Color,
     text: String,
-) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    modifier: Modifier = Modifier,
+) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(9.dp).background(color, CircleShape))
     Caption(text)
 }
 
-private const val HOLD_MS = 1500
+private const val HOLD_MS = 1500L
 
 /** Has to be held, so a stray touch can't end the session. */
 @Composable
@@ -185,7 +191,9 @@ private fun HoldToStop(
                     onPress = {
                         val hold =
                             scope.launch {
-                                progress.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
+                                // Not timed by the animation: those can be turned off in the system settings.
+                                launch { progress.animateTo(1f, tween(HOLD_MS.toInt(), easing = LinearEasing)) }
+                                delay(HOLD_MS)
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 currentOnStop()
                             }

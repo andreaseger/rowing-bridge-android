@@ -7,8 +7,7 @@ class FoundRower(
     val address: String,
     val name: String,
     val kind: String,
-    /** With `patient`, waits for as long as it takes for the rower to come back in range. */
-    val connect: suspend (patient: Boolean) -> RowerLink,
+    val connect: suspend () -> RowerLink,
 )
 
 fun interface RowerFinder {

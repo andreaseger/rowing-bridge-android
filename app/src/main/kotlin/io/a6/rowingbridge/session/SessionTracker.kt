@@ -63,7 +63,7 @@ class SessionTracker {
         val totals =
             Totals(
                 distanceCounter.update(reading.distanceM),
-                strokeCounter.update(reading.strokes.toDouble()).toInt(),
+                strokeCounter.update(reading.strokes?.toDouble()).toInt(),
                 kcalCounter.update(reading.kcal),
             )
         val start = start ?: tryStart(reading.timeMs, totals)?.also { start = it }

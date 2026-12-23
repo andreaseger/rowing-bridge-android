@@ -6,11 +6,12 @@ package io.a6.rowingbridge.rower
  * See the protocol notes in the rowing-bridge web app repository.
  */
 class SmartRowParser {
-    private var distance = 0
-    private var kcal = 0
+    // Unknown until the first frame that has them: the rower may still count from earlier.
+    private var distance: Int? = null
+    private var kcal: Int? = null
+    private var strokes: Int? = null
     private var watts = 0
     private var strokeRate = 0
-    private var strokes = 0
     private var pace = 0
     private var strokeLengthCm = 0
     private var halted = true
@@ -26,10 +27,10 @@ class SmartRowParser {
         if (type !in 'a'..'f') return null
 
         // The rower sends zeros between sessions, which must not wipe the totals.
-        distance = frame.int(1, 6).orKeep(distance)
+        distance = frame.int(1, 6).orKeepTotal(distance)
         when (type) {
             'a' -> {
-                kcal = frame.int(6, 10).orKeep(kcal)
+                kcal = frame.int(6, 10).orKeepTotal(kcal)
             }
 
             'b' -> {
@@ -42,7 +43,7 @@ class SmartRowParser {
 
             'd' -> {
                 strokeRate = if (halted) 0 else frame.int(6, 8) ?: 0
-                strokes = frame.int(9, 13).orKeep(strokes)
+                strokes = frame.int(9, 13).orKeepTotal(strokes)
             }
 
             'e' -> {
@@ -61,10 +62,10 @@ class SmartRowParser {
             timeMs = timeMs,
             strokeRate = strokeRate.toDouble(),
             strokes = strokes,
-            distanceM = distance.toDouble(),
+            distanceM = distance?.toDouble(),
             paceSec = pace.toDouble(),
             watts = watts.toDouble(),
-            kcal = kcal.toDouble(),
+            kcal = kcal?.toDouble(),
             strokeLengthM = strokeLengthCm / 100.0,
         )
 
@@ -104,6 +105,9 @@ class SmartRowParser {
         ): Int? = drop(from).take(to - from).takeWhile { it in '0'..'9' }.toIntOrNull()
 
         private fun Int?.orKeep(current: Int) = if (this == null || this == 0) current else this
+
+        private fun Int?.orKeepTotal(current: Int?) =
+            if (this == null || (this == 0 && current != null)) current else this
 
         /** V3 rowers scramble the distance digits. */
         fun decryptV3(frame: String): String {

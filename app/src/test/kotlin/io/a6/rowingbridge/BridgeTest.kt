@@ -62,11 +62,16 @@ class BridgeTest {
     private class FakeStick : AntLink {
         val pages = mutableListOf<List<Int>>()
         var closed = false
+        var failing = false
 
-        override suspend fun send(frame: ByteArray) =
+        override suspend fun send(frame: ByteArray) {
+            if (failing) throw IOException("hiccup")
             AntMessage.Decoder().feed(frame) { id, payload ->
                 if (id == AntMessage.BROADCAST_DATA) pages += payload.drop(1)
             }
+        }
+
+        val finished get() = pages.any { it[0] == Pages.GENERAL && it[7] shr 4 == 4 }
 
         override suspend fun receive(): ByteArray = awaitCancellation()
 
@@ -180,6 +185,58 @@ class BridgeTest {
                 assertEquals(AntStatus.NO_STICK, bridge.ant.value)
                 assertTrue(sticks.last().closed)
             }
+        }
+
+    @Test
+    fun `does not end the workout on the watch when the stick has a hiccup`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(3000)
+            sticks.single().failing = true
+            advanceTimeBy(500)
+            sticks.single().failing = false
+            advanceTimeBy(5000)
+            assertEquals(2, sticks.size)
+            assertEquals(AntStatus.ON_AIR, bridge.ant.value)
+            assertFalse(sticks.any { it.finished })
+            bridge.stop()
+            advanceTimeBy(2000)
+            assertTrue(sticks.last().finished)
+        }
+
+    @Test
+    fun `keeps trying to reconnect and looks for the rower again`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(3000)
+            connectError = IOException("Bluetooth is off")
+            rowers.single().loseConnection()
+            advanceTimeBy(120_000)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertFalse(bridge.rowerConnected.value)
+            connectError = null
+            advanceTimeBy(5000)
+            assertTrue(bridge.rowerConnected.value)
+        }
+
+    @Test
+    fun `starting again quickly keeps the new session alive`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(5000)
+            bridge.stop()
+            bridge.newSession()
+            bridge.start()
+            advanceTimeBy(100)
+            bridge.stop()
+            bridge.start()
+            advanceTimeBy(10_000)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertTrue(keptAlive)
+            assertEquals(1, sticks.count { !it.closed })
         }
 
     @Test

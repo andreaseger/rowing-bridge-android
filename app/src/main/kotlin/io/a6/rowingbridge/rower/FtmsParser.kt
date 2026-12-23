@@ -2,8 +2,11 @@ package io.a6.rowingbridge.rower
 
 /** Decodes FTMS Rower Data (0x2AD1) notifications. */
 class FtmsParser {
+    // A record may be split over several packets, so values are kept until the next one that has them.
     private var strokeRate = 0.0
-    private var strokes = 0
+    private var strokes: Int? = null
+    private var pace: Int? = null
+    private var watts: Short? = null
 
     fun parse(
         packet: ByteArray,
@@ -25,9 +28,9 @@ class FtmsParser {
 
         field(bit = 1, size = 1) // average stroke rate
         val distance = field(bit = 2, size = 3)
-        val pace = field(bit = 3, size = 2)
+        field(bit = 3, size = 2)?.let { pace = it }
         field(bit = 4, size = 2) // average pace
-        val watts = field(bit = 5, size = 2)?.toShort()
+        field(bit = 5, size = 2)?.let { watts = it.toShort() }
         field(bit = 6, size = 2) // average power
         field(bit = 7, size = 2) // resistance
         val kcal = field(bit = 8, size = 2) // the last field used, the rest is skipped

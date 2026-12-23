@@ -46,7 +46,11 @@ class MainActivity : ComponentActivity() {
         val ant by bridge.ant.collectAsStateWithLifecycle()
 
         RowingBridgeTheme(settings.theme) {
-            SystemBars(dark = palette.dark, hidden = phase is Phase.Live)
+            SystemBars(
+                dark = palette.dark,
+                hidden = phase is Phase.Live,
+                keepScreenOn = phase is Phase.Live || phase is Phase.Connecting,
+            )
             when (val current = phase) {
                 is Phase.Setup, is Phase.Connecting -> {
                     SetupScreen(
@@ -65,7 +69,14 @@ class MainActivity : ComponentActivity() {
                 Phase.Live -> {
                     val view by bridge.live.collectAsStateWithLifecycle()
                     val rowerConnected by bridge.rowerConnected.collectAsStateWithLifecycle()
-                    LiveScreen(view, settings, rowerConnected, ant, onStop = bridge::stop)
+                    LiveScreen(
+                        view,
+                        settings,
+                        rowerConnected,
+                        ant,
+                        onAllowStick = app.usb::requestPermission,
+                        onStop = bridge::stop,
+                    )
                 }
 
                 is Phase.Finished -> {
@@ -75,21 +86,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** While rowing, the app takes the whole screen and keeps it on. */
+    /** Rowing takes the whole screen. It stays on, also because Android pauses the search when it is off. */
     @Composable
     private fun SystemBars(
         dark: Boolean,
         hidden: Boolean,
+        keepScreenOn: Boolean,
     ) {
         val view = LocalView.current
-        DisposableEffect(dark, hidden) {
+        DisposableEffect(dark, hidden, keepScreenOn) {
             val controller = WindowInsetsControllerCompat(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             val bars = WindowInsetsCompat.Type.systemBars()
             if (hidden) controller.hide(bars) else controller.show(bars)
-            view.keepScreenOn = hidden
+            view.keepScreenOn = keepScreenOn
             onDispose { view.keepScreenOn = false }
         }
     }

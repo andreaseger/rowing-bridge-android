@@ -33,6 +33,7 @@ class FtmsParserTest {
         assertEquals(21.0, reading.strokeRate, 0.0)
         assertEquals(150.0, reading.watts)
         assertNull(reading.distanceM)
+        assertEquals("pace was in the other packet", 285.0, reading.paceSec)
     }
 
     @Test

@@ -41,6 +41,20 @@ class SessionTrackerTest {
     ) = assertTrue("$value is not in $range", value in range)
 
     @Test
+    fun `totals from before the session don't start it`() {
+        val parser = SmartRowParser()
+        val tracker = SessionTracker()
+        val idle = listOf("a0000300000", "b00003   00", "c00003  0", "d00003000   2", "e00003000000", "f000030 398!")
+        repeat(3) { round ->
+            idle.forEachIndexed { index, frame ->
+                parser.parse(frame)
+                tracker.add(parser.telemetry(round * 1000L + index * 100))
+            }
+        }
+        assertFalse(tracker.started)
+    }
+
+    @Test
     fun `summarises a recorded session`() {
         val result = replay(FROM_ZERO).finish()
         assertEquals(2540.0, result.distanceM, 0.0)

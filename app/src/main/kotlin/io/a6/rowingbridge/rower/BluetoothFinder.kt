@@ -52,7 +52,7 @@ class BluetoothFinder(
             address = result.device.address,
             name = name ?: "Rower",
             kind = if (isSmartRow) "SmartRow" else "Bluetooth fitness machine",
-            connect = { patient -> GattLink(context, result.device).apply { connect(patient) } },
+            connect = { GattLink(context, result.device).apply { connect() } },
         )
     }
 }

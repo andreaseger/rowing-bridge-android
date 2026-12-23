@@ -17,6 +17,7 @@ import io.a6.rowingbridge.session.Recorder
 import io.a6.rowingbridge.session.Recording
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionTracker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +36,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -93,6 +97,7 @@ class Bridge(
         combine(stick, broadcast, ::antStatus)
             .stateIn(scope, SharingStarted.Eagerly, antStatus(stick.value, broadcast.value))
 
+    private val running = Mutex()
     private var job: Job? = null
     private var session: Session? = null
 
@@ -123,17 +128,18 @@ class Bridge(
         this.session = session
         liveState.value = LiveView()
         phaseState.value = Phase.Connecting(rower.name, found = picked != null)
-        val previous = job
         job =
             scope.launch {
-                previous?.join() // still saying goodbye to the watch
-                keepAlive(true)
-                try {
-                    run(session, rower, picked)
-                } catch (e: IOException) {
-                    phaseState.value = Phase.Setup(error = e.message)
-                } finally {
-                    keepAlive(false)
+                // The last session may still be saying goodbye to the watch.
+                running.withLock {
+                    keepAlive(true)
+                    try {
+                        run(session, rower, picked)
+                    } catch (e: IOException) {
+                        phaseState.value = Phase.Setup(error = e.message)
+                    } finally {
+                        keepAlive(false)
+                    }
                 }
             }
     }
@@ -191,19 +197,26 @@ class Bridge(
 
     private suspend fun stream(
         session: Session,
-        rower: FoundRower,
+        found: FoundRower,
     ): Nothing {
+        var rower = found
         phaseState.value = Phase.Connecting(rower.name, found = true)
-        var attempts = 0
+        var failures = 0
         var protocol: RowerProtocol? = null
         while (true) {
             try {
-                val link = rower.connect(protocol != null)
+                // If it can't be reached at once, it may have to be found again.
+                if (protocol != null && failures > 1) {
+                    val known = KnownRower(rower.address, rower.name)
+                    rower = withTimeoutOrNull(FIND_AGAIN_MS) { find(known) } ?: rower
+                }
+                val link = rower.connect()
                 try {
                     val current = protocol ?: RowerProtocol.of(link).also { protocol = it }
                     session.source = current.source
                     phaseState.value = Phase.Live
                     rowerConnectedState.value = true
+                    failures = 0
                     follow(session, current, link)
                 } finally {
                     link.close()
@@ -214,7 +227,7 @@ class Bridge(
                 rowerConnectedState.value = false
                 session.equipment =
                     session.equipment.copy(state = EquipmentState.READY, paceSec = 0.0, strokeRate = 0.0, watts = 0.0)
-                if (protocol == null && ++attempts == MAX_ATTEMPTS) throw e
+                if (++failures == MAX_ATTEMPTS && protocol == null) throw e
             }
             delay(RETRY_DELAY_MS)
         }
@@ -274,9 +287,11 @@ class Bridge(
                     val broadcaster = AntBroadcaster(link, settings.value.ant) { session.equipment }
                     try {
                         broadcaster.run { broadcast.value = Broadcast.ON_AIR }
-                    } finally {
+                    } catch (e: CancellationException) {
                         broadcast.value = Broadcast.OFF
                         broadcaster.finish()
+                        throw e
+                    } finally {
                         link.close()
                     }
                 } catch (_: IOException) {
@@ -290,6 +305,7 @@ class Bridge(
         const val LIVE_INTERVAL_MS = 250L
         const val RETRY_DELAY_MS = 1000L
         const val MAX_ATTEMPTS = 3
+        const val FIND_AGAIN_MS = 15_000L
 
         fun antStatus(
             stick: StickState,

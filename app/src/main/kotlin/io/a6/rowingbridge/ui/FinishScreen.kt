@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,9 +27,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -67,10 +73,23 @@ fun FinishScreen(
     lapMeters: Int,
     onNewSession: () -> Unit,
 ) {
-    BackHandler(onBack = onNewSession)
     val result = finished.result
     val snackbar = remember { SnackbarHostState() }
-    val save = rememberRecordingSaver(finished, snackbar)
+    var unsaved by rememberSaveable { mutableStateOf(finished.recording != null) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    val save = rememberRecordingSaver(finished, snackbar, onSaved = { unsaved = false })
+    val leave = { if (unsaved) confirming = true else onNewSession() }
+
+    BackHandler(onBack = leave)
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Discard the recording?") },
+            text = { Text("It has not been saved yet.") },
+            confirmButton = { TextButton(onClick = onNewSession) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep") } },
+        )
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -80,7 +99,7 @@ fun FinishScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             ) {
                 if (finished.recording != null) OutlinedButton(onClick = save) { Text("Save recording") }
-                Button(onClick = onNewSession) { Text("New session") }
+                Button(onClick = leave) { Text("New session") }
             }
         },
     ) { padding ->
@@ -127,6 +146,7 @@ fun FinishScreen(
 private fun rememberRecordingSaver(
     finished: Phase.Finished,
     snackbar: SnackbarHostState,
+    onSaved: () -> Unit,
 ): () -> Unit {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
@@ -141,6 +161,7 @@ private fun rememberRecordingSaver(
                             resolver.openOutputStream(target, "wt")?.use { it.write(recording.json.toByteArray()) }
                                 ?: throw IOException("the file can't be opened")
                         }
+                        onSaved()
                         "Recording saved"
                     } catch (e: IOException) {
                         "Saving failed: ${e.message}"

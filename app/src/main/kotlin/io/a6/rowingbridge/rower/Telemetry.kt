@@ -1,10 +1,10 @@
 package io.a6.rowingbridge.rower
 
-/** One reading from the rower. Null means the frame did not carry the value. */
+/** One reading from the rower. Null means the value is not known yet or was not part of the frame. */
 data class Telemetry(
     val timeMs: Long,
     val strokeRate: Double = 0.0,
-    val strokes: Int = 0,
+    val strokes: Int? = null,
     val distanceM: Double? = null,
     /** Seconds per 500 m, 0 while halted. */
     val paceSec: Double? = null,
