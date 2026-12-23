@@ -142,7 +142,7 @@ private fun StatusLights(
     recording: Boolean,
     onAllowStick: () -> Unit,
 ) {
-    Light(if (rowerConnected) palette.power else palette.alert, if (rowerConnected) "Rower" else "Reconnecting")
+    Light(if (rowerConnected) palette.power else palette.alert, if (rowerConnected) "Rower" else "Pull to reconnect")
     when (ant) {
         AntStatus.ON_AIR -> Light(palette.power, "ANT+")
         AntStatus.READY -> Light(palette.distance, "ANT+")

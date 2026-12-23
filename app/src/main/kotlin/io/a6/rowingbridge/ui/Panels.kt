@@ -193,7 +193,7 @@ fun ForcePanel(
     legend = { if (current != null) Caption("peak ${current.peak}") },
 ) {
     if (current == null) {
-        Caption("Shown by SmartRow after the first stroke", Modifier.align(Alignment.Center))
+        Caption("Only sent by SmartRow", Modifier.align(Alignment.Center))
         return@Panel
     }
     val palette = palette

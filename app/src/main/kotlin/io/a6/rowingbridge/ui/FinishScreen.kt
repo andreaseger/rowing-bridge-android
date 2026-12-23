@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -91,54 +92,105 @@ fun FinishScreen(
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            ) {
-                if (finished.recording != null) OutlinedButton(onClick = save) { Text("Save recording") }
-                Button(onClick = leave) { Text("New session") }
-            }
-        },
-    ) { padding ->
-        BoxWithConstraints(Modifier.padding(padding)) {
-            val wide = maxWidth >= 600.dp
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (result.distanceM <= 0) {
-                    Text("No rowing recorded in this session.")
-                    return@Column
+    val actions = @Composable { modifier: Modifier ->
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+            if (finished.recording != null) OutlinedButton(onClick = save) { Text("Save recording") }
+            Button(onClick = leave) { Text("New session") }
+        }
+    }
+    BoxWithConstraints {
+        val wide = maxWidth >= 600.dp
+        // A phone on its side: the gauge keeps still next to the scrolling rest, so it fits as a whole.
+        val flat = wide && maxHeight < 480.dp && result.distanceM > 0
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!flat) actions(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp))
+            },
+        ) { padding ->
+            val inset = Modifier.padding(padding).padding(horizontal = 16.dp)
+            when {
+                result.distanceM <= 0 -> {
+                    Text("No rowing recorded in this session.", inset.padding(vertical = 8.dp))
                 }
-                Text("Session complete", style = MaterialTheme.typography.headlineSmall)
-                Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
-                val highlights = remember(result) { result.highlights() }
-                if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Summary(result, highlights, lapMeters, Modifier.weight(0.8f))
-                        HighlightCards(result, highlights, Modifier.weight(1f))
-                    }
-                } else {
-                    Summary(result, highlights, lapMeters)
-                    HighlightCards(result, highlights)
+
+                flat -> {
+                    FlatContent(result, lapMeters, actions, inset)
                 }
-                Panel("Splits", Modifier.fillMaxWidth()) { SplitsTable(result) }
-                Panel("Timeline", Modifier.fillMaxWidth().height(400.dp)) {
-                    Timeline(
-                        result.samples,
-                        mapOf(
-                            Metric.PACE to result.avgPaceSec,
-                            Metric.SPM to result.avgSpm,
-                            Metric.WATTS to result.avgWatts,
-                        ),
-                        splits = result.splits,
-                    )
+
+                else -> {
+                    Content(result, lapMeters, wide, inset)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Content(
+    result: SessionResult,
+    lapMeters: Int,
+    wide: Boolean,
+    modifier: Modifier,
+) {
+    val highlights = remember(result) { result.highlights() }
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Session complete", style = MaterialTheme.typography.headlineSmall)
+        Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Summary(result, highlights, lapMeters, Modifier.weight(0.8f))
+                HighlightCards(result, highlights, Modifier.weight(1f))
+            }
+        } else {
+            Summary(result, highlights, lapMeters)
+            HighlightCards(result, highlights)
+        }
+        Details(result)
+    }
+}
+
+@Composable
+private fun FlatContent(
+    result: SessionResult,
+    lapMeters: Int,
+    actions: @Composable (Modifier) -> Unit,
+    modifier: Modifier,
+) {
+    val highlights = remember(result) { result.highlights() }
+    Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+            FinishGauge(result, highlights, lapMeters, Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp))
+            actions(Modifier)
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Totals(result)
+            HighlightCards(result, highlights)
+            Details(result)
+        }
+    }
+}
+
+@Composable
+private fun Details(result: SessionResult) {
+    Panel("Splits", Modifier.fillMaxWidth()) { SplitsTable(result) }
+    Panel("Timeline", Modifier.fillMaxWidth().height(400.dp)) {
+        Timeline(
+            result.samples,
+            mapOf(
+                Metric.PACE to result.avgPaceSec,
+                Metric.SPM to result.avgSpm,
+                Metric.WATTS to result.avgWatts,
+            ),
+            splits = result.splits,
+        )
     }
 }
 
@@ -189,13 +241,17 @@ private fun Summary(
     modifier: Modifier = Modifier,
 ) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FinishGauge(result, highlights, lapMeters, Modifier.fillMaxWidth().height(300.dp))
+    Totals(result)
+}
+
+@Composable
+private fun Totals(result: SessionResult) =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Total("Strokes", "${result.strokes}")
         Total("Rate", formatDecimal(result.avgSpm), palette.rate)
         Total("Watt", formatInt(result.avgWatts), palette.power)
         Total("kcal", formatInt(result.kcal))
     }
-}
 
 @Composable
 private fun Total(
