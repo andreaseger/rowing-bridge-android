@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inverted, to tell the debug app from the real one. -->
+<resources>
+    <color name="ic_launcher_background">#0F2A33</color>
+    <color name="ic_launcher_figure">#F4F0E4</color>
+</resources>

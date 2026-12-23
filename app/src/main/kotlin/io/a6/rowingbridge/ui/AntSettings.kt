@@ -30,7 +30,7 @@ import io.a6.rowingbridge.ant.AntConfig
 
 private const val KEY_PAGE = "https://developer.garmin.com/ant-program/ant-ant-plus/network-keys/"
 
-/** The network key, and for the curious what the watch gets to see. */
+/** The network key unless it is built in, and for the curious what the watch gets to see. */
 @Composable
 fun AntSettings(
     config: AntConfig,
@@ -61,38 +61,33 @@ fun AntSettings(
         title = { Text("ANT+") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    buildAnnotatedString {
-                        append("Watches only find devices that use the ANT+ network key. Garmin publishes it on its ")
-                        val style = SpanStyle(palette.accent, textDecoration = TextDecoration.Underline)
-                        withLink(LinkAnnotation.Url(KEY_PAGE, TextLinkStyles(style))) { append("developer site") }
-                        append(" (the 64-bit ANT+ key). It stays on this device.")
-                    },
-                )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Network key") },
-                    supportingText = {
-                        val builtIn = key.isBlank() && config.copy(networkKey = AntConfig.BUILT_IN_KEY).hasNetworkKey
-                        Text(
-                            when {
-                                networkKey == null -> "Needs 16 hex digits"
-                                builtIn -> "Built in, leave empty"
-                                else -> "16 hex digits"
-                            },
-                        )
-                    },
-                    isError = networkKey == null,
-                    singleLine = true,
-                    keyboardOptions =
-                        KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Ascii,
-                        ),
-                )
+                if (!AntConfig.HAS_BUILT_IN_KEY) {
+                    Text(
+                        buildAnnotatedString {
+                            append(
+                                "Watches only find devices that use the ANT+ network key. Garmin publishes it on its ",
+                            )
+                            val style = SpanStyle(palette.accent, textDecoration = TextDecoration.Underline)
+                            withLink(LinkAnnotation.Url(KEY_PAGE, TextLinkStyles(style))) { append("developer site") }
+                            append(" (the 64-bit ANT+ key). It stays on this device.")
+                        },
+                    )
+                    OutlinedTextField(
+                        value = key,
+                        onValueChange = { key = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Network key") },
+                        supportingText = { Text(if (networkKey == null) "Needs 16 hex digits" else "16 hex digits") },
+                        isError = networkKey == null,
+                        singleLine = true,
+                        keyboardOptions =
+                            KeyboardOptions(
+                                capitalization = KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Ascii,
+                            ),
+                    )
+                }
                 NumberFields("Device number" to device, "Manufacturer" to manufacturer, values.subList(0, 2)) { a, b ->
                     device = a
                     manufacturer = b

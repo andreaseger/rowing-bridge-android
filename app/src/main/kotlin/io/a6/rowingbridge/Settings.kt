@@ -86,7 +86,9 @@ class SettingsStore(
                         hwRevision = getInt("ant.hw", default.ant.hwRevision),
                         swMain = getInt("ant.sw", default.ant.swMain),
                         swSupplemental = getInt("ant.swSupplemental", default.ant.swSupplemental),
-                        networkKey = getString("ant.key", null) ?: default.ant.networkKey,
+                        networkKey =
+                            getString("ant.key", null)?.takeUnless { AntConfig.HAS_BUILT_IN_KEY }
+                                ?: default.ant.networkKey,
                     ),
                 theme = getString("theme", null)?.let(ThemeMode::valueOf) ?: default.theme,
             )

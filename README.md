@@ -19,7 +19,7 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support
 - An ANT+ USB stick (Dynastream/Garmin ANTUSB2 or ANTUSB-m, or a compatible one)
 - The ANT+ network key. CI builds have it built in; for others, set `ANT_NETWORK_KEY` when building or enter it under
-  _ANT+ settings_ on the setup screen.
+  _ANT+ settings_ on the setup screen, which only asks for it if it isn't built in.
   [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md).
 
 ## Development

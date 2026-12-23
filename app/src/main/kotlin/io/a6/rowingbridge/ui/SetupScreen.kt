@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.a6.rowingbridge.AntStatus
@@ -78,7 +79,7 @@ fun SetupScreen(
     val connect = @Composable { modifier: Modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
-                Text("Rowing Bridge", style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
                 Text("Version ${BuildConfig.VERSION_NAME}", color = palette.muted)
             }
             RowerCard(settings, enabled = connecting == null, onChoose = { withBluetooth { picking = true } })

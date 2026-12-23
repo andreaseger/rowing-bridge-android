@@ -28,6 +28,7 @@ data class AntConfig(
 
         /** The key this app was built with, or else [PUBLIC_KEY]. */
         val BUILT_IN_KEY = parseNetworkKey(BuildConfig.ANT_NETWORK_KEY) ?: PUBLIC_KEY
+        val HAS_BUILT_IN_KEY = BUILT_IN_KEY != PUBLIC_KEY
     }
 }
 

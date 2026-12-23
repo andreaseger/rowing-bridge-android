@@ -16,11 +16,11 @@
                 <group android:pivotX="146" android:pivotY="404" android:rotation="41">
                     <path android:fillColor="#E2632A" android:pathData="M120,404a26,54 0 1,0 52,0a26,54 0 1,0 -52,0z" />
                 </group>
-                <path android:pathData="M116,366 L404,366" android:strokeColor="#0F2A33" android:strokeWidth="32" android:strokeLineCap="round" />
-                <path android:pathData="M228,306 L196,194" android:strokeColor="#0F2A33" android:strokeWidth="58" android:strokeLineCap="round" />
-                <path android:pathData="M228,310 L310,276 L398,318" android:strokeColor="#0F2A33" android:strokeWidth="40" android:strokeLineCap="round" android:strokeLineJoin="round" />
-                <path android:pathData="M204,210 L304,226" android:strokeColor="#0F2A33" android:strokeWidth="26" android:strokeLineCap="round" />
-                <path android:fillColor="#0F2A33" android:pathData="M140,130a42,42 0 1,0 84,0a42,42 0 1,0 -84,0z" />
+                <path android:pathData="M116,366 L404,366" android:strokeColor="@color/ic_launcher_figure" android:strokeWidth="32" android:strokeLineCap="round" />
+                <path android:pathData="M228,306 L196,194" android:strokeColor="@color/ic_launcher_figure" android:strokeWidth="58" android:strokeLineCap="round" />
+                <path android:pathData="M228,310 L310,276 L398,318" android:strokeColor="@color/ic_launcher_figure" android:strokeWidth="40" android:strokeLineCap="round" android:strokeLineJoin="round" />
+                <path android:pathData="M204,210 L304,226" android:strokeColor="@color/ic_launcher_figure" android:strokeWidth="26" android:strokeLineCap="round" />
+                <path android:fillColor="@color/ic_launcher_figure" android:pathData="M140,130a42,42 0 1,0 84,0a42,42 0 1,0 -84,0z" />
             </group>
         </group>
     </group>
