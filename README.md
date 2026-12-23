@@ -14,12 +14,16 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 
 ![Live screen](assets/live.png)
 
+## Install
+
+Download the APK from the [latest release](https://github.com/andreaseger/rowing-bridge-android/releases/latest).
+
 ## Requirements
 
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support
 - An ANT+ USB stick (Dynastream/Garmin ANTUSB2 or ANTUSB-m, or a compatible one)
-- The ANT+ network key. CI builds have it built in; for others, set `ANT_NETWORK_KEY` when building or enter it under
-  _ANT+ settings_ on the setup screen, which only asks for it if it isn't built in.
+- The ANT+ network key. It isn't part of the published APKs: enter it once under _ANT+ settings_ on the setup screen, or
+  set `ANT_NETWORK_KEY` when building your own.
   [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md).
 
 ## Development
@@ -49,10 +53,18 @@ be tried without a rower.
 
 ## Builds and releases
 
-[Tekton](.tekton/ci.yaml) runs `check` and `build` on every pull request and on `main`. The newest APK of `main` is
-attached to the `dev` prerelease.
+Development happens on a private Forgejo instance, which pushes `main` and the tags to GitHub. Pull requests on GitHub
+are welcome; they get merged on Forgejo and arrive on GitHub from there.
 
-`mise run release` tags the next version (`YYYY.MM.PATCH`, such as `v2026.12.0`), for which CI publishes a release with
-its APK.
+Both run `check` and `build` on every pull request and on `main`:
 
-CI signs with its own key, so an APK built elsewhere can't update a CI build: uninstall one before installing the other.
+|                      | [GitHub Actions](.github/workflows/ci.yaml) | [Tekton](.tekton/ci.yaml) on Forgejo |
+| -------------------- | ------------------------------------------- | ------------------------------------ |
+| ANT+ network key     | Entered in the app                          | Built in                             |
+| Newest APK of `main` | Artifact of the workflow run                | `dev` prerelease                     |
+
+`mise run release` tags the next version (`YYYY.MM.PATCH`, such as `v2026.12.0`), for which both publish a release with
+their APK.
+
+GitHub, Forgejo and local builds are signed with different keys, so they can't update each other: uninstall one before
+installing the other.

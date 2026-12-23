@@ -1,3 +1,4 @@
+# Runs on the private Forgejo, where the APK gets the ANT+ network key built in. The GitHub mirror has its own workflow.
 # Checks and builds every pull request, push to main and version tag.
 # main replaces the APK of the "dev" prerelease; a tag "v<appVersion>" gets its own release.
 apiVersion: tekton.dev/v1
