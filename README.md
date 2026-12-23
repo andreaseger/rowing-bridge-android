@@ -46,3 +46,11 @@ be tried without a rower.
 | `ui`      | Compose screens                                                 |
 
 `Bridge` ties them together and `BridgeService` keeps it alive in the background.
+
+## Builds and releases
+
+[Tekton](.tekton/ci.yaml) runs `check` and `build` on every pull request and on `main`. The newest APK of `main` is
+attached to the `dev` prerelease. For a release, raise `appVersion` in `gradle.properties` (`YYYY.MM.PATCH`) and push
+the matching tag, such as `v2026.12.0`.
+
+CI signs with its own key, so an APK built elsewhere can't update a CI build: uninstall one before installing the other.
