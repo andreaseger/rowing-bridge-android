@@ -37,7 +37,7 @@ fun AntSettings(
     onSave: (AntConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var key by rememberSaveable { mutableStateOf(if (config.hasNetworkKey) config.networkKey else "") }
+    var key by rememberSaveable { mutableStateOf(config.networkKey.takeIf { it != AntConfig.BUILT_IN_KEY }.orEmpty()) }
     var device by rememberSaveable { mutableStateOf("${config.deviceNumber}") }
     var manufacturer by rememberSaveable { mutableStateOf("${config.manufacturerId}") }
     var product by rememberSaveable { mutableStateOf("${config.productId}") }
@@ -45,7 +45,7 @@ fun AntSettings(
     var software by rememberSaveable { mutableStateOf("${config.swMain}") }
     var supplemental by rememberSaveable { mutableStateOf("${config.swSupplemental}") }
 
-    val networkKey = if (key.isBlank()) AntConfig.PUBLIC_KEY else AntConfig.parseNetworkKey(key)
+    val networkKey = if (key.isBlank()) AntConfig.BUILT_IN_KEY else AntConfig.parseNetworkKey(key)
     val values =
         listOf(
             device.within(1..0xffff),
@@ -74,7 +74,16 @@ fun AntSettings(
                     onValueChange = { key = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Network key") },
-                    supportingText = { Text(if (networkKey == null) "Needs 16 hex digits" else "16 hex digits") },
+                    supportingText = {
+                        val builtIn = key.isBlank() && config.copy(networkKey = AntConfig.BUILT_IN_KEY).hasNetworkKey
+                        Text(
+                            when {
+                                networkKey == null -> "Needs 16 hex digits"
+                                builtIn -> "Built in, leave empty"
+                                else -> "16 hex digits"
+                            },
+                        )
+                    },
                     isError = networkKey == null,
                     singleLine = true,
                     keyboardOptions =

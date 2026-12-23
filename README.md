@@ -5,8 +5,8 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 
 - Works with SmartRow and with rowers that speak the Bluetooth fitness standard (FTMS). The app detects which one it is.
 - Pick the rower once; after that the app finds it by itself. It reconnects if the rower drops out mid-session.
-- Plugging in the ANT stick opens the app and grants it access. The stick can be replugged at any time, and a session
-  works without one too.
+- Plugging in the ANT stick opens the app and grants it access; tick _Always open_ to be asked only once. The stick can
+  be replugged at any time, and a session works without one too.
 - The session keeps running with the screen off or while another app is open.
 - Live gauge, power, force curve, timeline and 500 m splits, with target bands for stroke rate and pace. A summary at
   the end. The layout adapts to phones and tablets in both orientations.
@@ -18,9 +18,9 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support
 - An ANT+ USB stick (Dynastream/Garmin ANTUSB2 or ANTUSB-m, or a compatible one)
-- The ANT+ network key, entered once under _ANT+ settings_ on the setup screen.
-  [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md). It stays on the device
-  and is left out of cloud backups.
+- The ANT+ network key. CI builds have it built in; for others, set `ANT_NETWORK_KEY` when building or enter it under
+  _ANT+ settings_ on the setup screen.
+  [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md).
 
 ## Development
 

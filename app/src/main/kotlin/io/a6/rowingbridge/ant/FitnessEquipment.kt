@@ -1,5 +1,6 @@
 package io.a6.rowingbridge.ant
 
+import io.a6.rowingbridge.BuildConfig
 import kotlin.math.roundToInt
 
 /** Identity this device announces, plus the ANT+ network key. */
@@ -11,7 +12,7 @@ data class AntConfig(
     val swMain: Int = 1,
     val swSupplemental: Int = 0,
     /** 16 hex characters. */
-    val networkKey: String = PUBLIC_KEY,
+    val networkKey: String = BUILT_IN_KEY,
 ) {
     val hasNetworkKey get() = networkKey != PUBLIC_KEY
 
@@ -24,6 +25,9 @@ data class AntConfig(
                 .replace(Regex("0[xX]|[\\s,:;-]"), "")
                 .lowercase()
                 .takeIf { it.matches(Regex("[0-9a-f]{16}")) }
+
+        /** The key this app was built with, or else [PUBLIC_KEY]. */
+        val BUILT_IN_KEY = parseNetworkKey(BuildConfig.ANT_NETWORK_KEY) ?: PUBLIC_KEY
     }
 }
 

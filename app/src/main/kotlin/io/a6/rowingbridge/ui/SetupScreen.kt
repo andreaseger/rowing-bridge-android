@@ -186,7 +186,7 @@ private fun AntCard(
     val (title, text) =
         when {
             status == AntStatus.NO_STICK -> "ANT+ for your watch" to "Plug in the USB stick. Optional."
-            status == AntStatus.NEEDS_PERMISSION -> "ANT+ stick found" to "Allow access to use it"
+            status == AntStatus.NEEDS_PERMISSION -> "ANT+ stick found" to "Tick \"Always open\" to allow it for good"
             needsKey -> "Network key missing" to "Your watch can't find the rower without it"
             status == AntStatus.ERROR -> "ANT+ stick has a problem" to "Unplug it and plug it back in"
             status == AntStatus.ON_AIR -> "ANT+ on air" to "Add an indoor rower on your watch"

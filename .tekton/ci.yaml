@@ -48,6 +48,9 @@ spec:
                 - name: SIGNING_PASSWORD
                   valueFrom:
                     secretKeyRef: {name: rowing-bridge-android-signing, key: password, optional: true}
+                - name: ANT_NETWORK_KEY
+                  valueFrom:
+                    secretKeyRef: {name: rowing-bridge-android-ant, key: networkKey, optional: true}
               script: |
                 #!/bin/sh -e
                 case "$REF" in
