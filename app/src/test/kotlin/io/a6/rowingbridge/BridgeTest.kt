@@ -1,0 +1,223 @@
+package io.a6.rowingbridge
+
+import io.a6.rowingbridge.ant.AntLink
+import io.a6.rowingbridge.ant.AntMessage
+import io.a6.rowingbridge.ant.Pages
+import io.a6.rowingbridge.ant.StickState
+import io.a6.rowingbridge.rower.FoundRower
+import io.a6.rowingbridge.rower.RowerLink
+import io.a6.rowingbridge.rower.SmartRow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.util.UUID
+
+/** Whole sessions against a pretend rower and stick, in virtual time. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BridgeTest {
+    private class FakeRower : RowerLink {
+        private val incoming = Channel<RowerLink.Packet>(Channel.UNLIMITED)
+        val written = mutableListOf<Byte>()
+        var closed = false
+
+        override val packets = incoming.receiveAsFlow()
+
+        override fun has(characteristic: UUID) = characteristic == SmartRow.DATA
+
+        override suspend fun subscribe(characteristic: UUID) = Unit
+
+        override suspend fun write(
+            characteristic: UUID,
+            bytes: ByteArray,
+        ) {
+            written += bytes.toList()
+        }
+
+        override fun close() {
+            closed = true
+        }
+
+        fun send(
+            timeMs: Long,
+            vararg frames: String,
+        ) = frames.forEach { incoming.trySend(RowerLink.Packet(SmartRow.DATA, it.toByteArray(), timeMs)) }
+
+        fun loseConnection() = incoming.close(IOException("lost"))
+    }
+
+    private class FakeStick : AntLink {
+        val pages = mutableListOf<List<Int>>()
+        var closed = false
+
+        override suspend fun send(frame: ByteArray) =
+            AntMessage.Decoder().feed(frame) { id, payload ->
+                if (id == AntMessage.BROADCAST_DATA) pages += payload.drop(1)
+            }
+
+        override suspend fun receive(): ByteArray = awaitCancellation()
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private val rowers = mutableListOf<FakeRower>()
+    private val sticks = mutableListOf<FakeStick>()
+    private val stickState = MutableStateFlow(StickState.READY)
+    private val settings = MutableStateFlow(Settings(rower = KnownRower("address", "SmartRow 1")))
+    private var connectError: IOException? = null
+    private var keptAlive = false
+
+    private fun TestScope.bridge() =
+        Bridge(
+            scope = backgroundScope,
+            settings = settings,
+            rememberRower = { rower -> settings.value = settings.value.copy(rower = rower) },
+            finder = {
+                flow {
+                    delay(1000)
+                    emit(rower("other", "SmartRow 2"))
+                    emit(rower("address", "SmartRow 1"))
+                    awaitCancellation()
+                }
+            },
+            stick = stickState,
+            openStick = { FakeStick().also(sticks::add) },
+            keepAlive = { keptAlive = it },
+            background = StandardTestDispatcher(testScheduler),
+        )
+
+    private fun rower(
+        address: String,
+        name: String,
+    ) = FoundRower(address, name, "SmartRow") {
+        connectError?.let { throw it }
+        FakeRower().also(rowers::add)
+    }
+
+    private fun FakeRower.rowTo(
+        meters: Int,
+        strokes: Int,
+    ) = send(meters * 250L, "f000000 392", "d%05d22 %04d".format(meters, strokes))
+
+    @Test
+    fun `finds the known rower, survives a lost connection and finishes`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            runCurrent()
+            assertEquals(Phase.Connecting("SmartRow 1"), bridge.phase.value)
+            assertTrue(keptAlive)
+
+            advanceTimeBy(1001)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertEquals(AntStatus.ON_AIR, bridge.ant.value)
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(100, 10)
+            advanceTimeBy(5000)
+            assertTrue("resets the rower at the start", rowers.single().written.containsAll(listOf<Byte>(86, 64)))
+            assertEquals(100.0, bridge.live.value.distanceM, 0.0)
+
+            rowers.single().loseConnection()
+            advanceTimeBy(100)
+            assertFalse(bridge.rowerConnected.value)
+            assertTrue(rowers.single().closed)
+            advanceTimeBy(6000)
+            assertTrue(bridge.rowerConnected.value)
+            rowers.last().rowTo(104, 11)
+            advanceTimeBy(2500)
+            assertEquals(104.0, bridge.live.value.distanceM, 0.0)
+            assertFalse("must not reset the rower mid-session", rowers.last().written.contains(86))
+            val watchDistance = sticks.single().pages.last { it[0] == Pages.GENERAL }[3]
+            assertEquals(104, watchDistance)
+
+            bridge.stop()
+            assertEquals(104.0, (bridge.phase.value as Phase.Finished).result.distanceM, 0.0)
+            advanceTimeBy(1500)
+            assertTrue(sticks.single().closed)
+            assertFalse(keptAlive)
+            assertEquals(
+                4,
+                sticks
+                    .single()
+                    .pages
+                    .last()
+                    .last() shr 4,
+            )
+        }
+
+    @Test
+    fun `goes back on air when the stick is plugged in again`() =
+        runTest {
+            stickState.value = StickState.MISSING
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(3000)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertEquals(AntStatus.NO_STICK, bridge.ant.value)
+            for (round in 1..2) {
+                stickState.value = StickState.READY
+                advanceTimeBy(3000)
+                assertEquals(AntStatus.ON_AIR, bridge.ant.value)
+                assertEquals(round, sticks.size)
+                stickState.value = StickState.MISSING
+                advanceTimeBy(3000)
+                assertEquals(AntStatus.NO_STICK, bridge.ant.value)
+                assertTrue(sticks.last().closed)
+            }
+        }
+
+    @Test
+    fun `reports a rower that can't be connected`() =
+        runTest {
+            connectError = IOException("no answer")
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(10_000)
+            assertEquals(Phase.Setup(error = "no answer"), bridge.phase.value)
+            assertFalse(keptAlive)
+
+            connectError = null
+            bridge.start()
+            advanceTimeBy(3000)
+            assertEquals(Phase.Live, bridge.phase.value)
+        }
+
+    @Test
+    fun `can be cancelled while searching`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(500)
+            bridge.stop()
+            advanceTimeBy(5000)
+            assertEquals(Phase.Setup(), bridge.phase.value)
+            assertTrue(rowers.isEmpty())
+            assertFalse(keptAlive)
+        }
+
+    @Test
+    fun `remembers the rower that was picked`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start(rower("new", "FTMS"))
+            advanceTimeBy(100)
+            assertEquals(KnownRower("new", "FTMS"), settings.value.rower)
+            assertEquals(Phase.Live, bridge.phase.value)
+        }
+}

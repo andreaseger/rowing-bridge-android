@@ -1,0 +1,386 @@
+package io.a6.rowingbridge.ui
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import io.a6.rowingbridge.Phase
+import io.a6.rowingbridge.session.Highlight
+import io.a6.rowingbridge.session.HighlightKind
+import io.a6.rowingbridge.session.Metric
+import io.a6.rowingbridge.session.SessionResult
+import io.a6.rowingbridge.session.formatDecimal
+import io.a6.rowingbridge.session.formatDuration
+import io.a6.rowingbridge.session.formatInt
+import io.a6.rowingbridge.session.formatMeters
+import io.a6.rowingbridge.session.formatPace
+import io.a6.rowingbridge.session.highlights
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.max
+
+@Composable
+fun FinishScreen(
+    finished: Phase.Finished,
+    lapMeters: Int,
+    onNewSession: () -> Unit,
+) {
+    BackHandler(onBack = onNewSession)
+    val result = finished.result
+    val snackbar = remember { SnackbarHostState() }
+    val save = rememberRecordingSaver(finished, snackbar)
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            ) {
+                if (finished.recording != null) OutlinedButton(onClick = save) { Text("Save recording") }
+                Button(onClick = onNewSession) { Text("New session") }
+            }
+        },
+    ) { padding ->
+        BoxWithConstraints(Modifier.padding(padding)) {
+            val wide = maxWidth >= 600.dp
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (result.distanceM <= 0) {
+                    Text("No rowing recorded in this session.")
+                    return@Column
+                }
+                Text("Session complete", style = MaterialTheme.typography.headlineSmall)
+                Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+                val highlights = remember(result) { result.highlights() }
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Summary(result, highlights, lapMeters, Modifier.weight(0.8f))
+                        HighlightCards(result, highlights, Modifier.weight(1f))
+                    }
+                } else {
+                    Summary(result, highlights, lapMeters)
+                    HighlightCards(result, highlights)
+                }
+                Panel("Splits", Modifier.fillMaxWidth()) { SplitsTable(result) }
+                Panel("Timeline", Modifier.fillMaxWidth().height(400.dp)) {
+                    Timeline(
+                        result.samples,
+                        mapOf(
+                            Metric.PACE to result.avgPaceSec,
+                            Metric.SPM to result.avgSpm,
+                            Metric.WATTS to result.avgWatts,
+                        ),
+                        splits = result.splits,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberRecordingSaver(
+    finished: Phase.Finished,
+    snackbar: SnackbarHostState,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val recording = finished.recording
+    val launcher =
+        rememberLauncherForActivityResult(CreateDocument("application/json")) { target: Uri? ->
+            if (target == null || recording == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val message =
+                    try {
+                        withContext(Dispatchers.IO) {
+                            resolver.openOutputStream(target, "wt")?.use { it.write(recording.json.toByteArray()) }
+                                ?: throw IOException("the file can't be opened")
+                        }
+                        "Recording saved"
+                    } catch (e: IOException) {
+                        "Saving failed: ${e.message}"
+                    }
+                snackbar.showSnackbar(message)
+            }
+        }
+    return { if (recording != null) launcher.launch(recording.fileName) }
+}
+
+private fun SessionResult.period(): String {
+    val zone = ZoneId.systemDefault()
+    val start = Instant.ofEpochMilli(startedAtMs).atZone(zone)
+    val end = Instant.ofEpochMilli(endedAtMs).atZone(zone)
+    val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    return "${DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(start)} · " +
+        "${time.format(start)}–${time.format(end)}"
+}
+
+@Composable
+private fun Summary(
+    result: SessionResult,
+    highlights: List<Highlight>,
+    lapMeters: Int,
+    modifier: Modifier = Modifier,
+) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FinishGauge(result, highlights, lapMeters, Modifier.fillMaxWidth().height(300.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Total("Strokes", "${result.strokes}")
+        Total("Rate", formatDecimal(result.avgSpm), palette.rate)
+        Total("Watt", formatInt(result.avgWatts), palette.power)
+        Total("kcal", formatInt(result.kcal))
+    }
+}
+
+@Composable
+private fun Total(
+    title: String,
+    value: String,
+    color: Color = palette.ink,
+) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(value, color = color, style = NumberStyle, fontSize = MaterialTheme.typography.titleLarge.fontSize)
+    Caption(title)
+}
+
+/** Each ring is one lap, or a larger distance if there would be more than four. */
+private fun ringMeters(
+    distanceM: Double,
+    lapMeters: Int,
+) = listOf(1000, 2000, 5000, 10_000, 20_000, 50_000)
+    .filter { it > lapMeters }
+    .fold(lapMeters) { ring, larger -> if (distanceM / ring > 4) larger else ring }
+
+/** The live gauge, frozen: the outer ticks trace the pace (longer is faster), numbers mark the highlights. */
+@Composable
+private fun FinishGauge(
+    result: SessionResult,
+    highlights: List<Highlight>,
+    lapMeters: Int,
+    modifier: Modifier,
+) {
+    val palette = palette
+    val measurer = rememberTextMeasurer()
+    val paces =
+        remember(result) {
+            List(100) { tick ->
+                val meters = (tick + 0.5) / 100 * result.distanceM
+                result.samples
+                    .asSequence()
+                    .filter { it.distanceM >= meters }
+                    .take(8)
+                    .firstNotNullOfOrNull { it.paceSec }
+            }
+        }
+    val description = "Finished: ${formatMeters(result.distanceM)} metres in ${formatDuration(result.timeSec)}"
+    Canvas(modifier.semantics { contentDescription = description }) {
+        val unit = size.minDimension / 330
+
+        fun degrees(meters: Double) = (180 + 360 * meters / result.distanceM).toFloat()
+
+        val sorted = paces.filterNotNull().sorted()
+        val fast = sorted.getOrElse((sorted.size * 0.02).toInt()) { 0.0 }
+        val slow = max(fast + 5, sorted.getOrElse((sorted.size * 0.98).toInt()) { 0.0 })
+        paces.forEachIndexed { tick, pace ->
+            val speed = if (pace == null) 0f else ((slow - pace) / (slow - fast)).coerceIn(0.0, 1.0).toFloat()
+            val at = 180 + (tick + 0.5f) * 3.6f
+            drawLine(
+                if (pace == null) palette.track else palette.pace.copy(alpha = 0.35f + 0.65f * speed),
+                polar(unit * 117, at),
+                polar(unit * (125 + 20 * speed), at),
+                unit * 3,
+                StrokeCap.Round,
+            )
+        }
+
+        val perRing = ringMeters(result.distanceM, lapMeters)
+        var remaining = result.distanceM
+        var radius = 104
+        while (remaining > 0) {
+            ring(palette.raised, unit * radius, 0f, 360f, unit * 7)
+            ring(
+                palette.accent,
+                unit * radius,
+                180f,
+                (360 * remaining / perRing).coerceAtMost(360.0).toFloat(),
+                unit * 7,
+            )
+            remaining -= perRing
+            radius -= 10
+        }
+
+        for (highlight in highlights) {
+            val (from, to) = highlight.distanceM.run { degrees(start) to degrees(endInclusive) }
+            if (to >
+                from
+            ) {
+                ring(palette.colorOf(highlight.kind), unit * 152, from, to - from, unit * 2.5f, StrokeCap.Round)
+            }
+        }
+        val badge = NumberStyle.copy(fontSize = (unit * 12).toSp(), color = palette.onAccent)
+        val middles = highlights.map { degrees((it.distanceM.start + it.distanceM.endInclusive) / 2) }
+        spread(middles).forEachIndexed { index, at ->
+            val position = polar(unit * 152, at)
+            drawCircle(palette.background, unit * 12, position)
+            drawCircle(palette.colorOf(highlights[index].kind), unit * 9.5f, position)
+            label(measurer, "${index + 1}", badge, position + Offset(0f, unit * 4.2f))
+        }
+
+        fun line(
+            y: Int,
+            text: String,
+            size: Int,
+            color: Color,
+        ) = label(measurer, text, NumberStyle.copy(color, (unit * size).toSp()), center + Offset(0f, unit * y))
+
+        line(-4, formatDuration(result.timeSec), if (result.timeSec >= 3600) 34 else 44, palette.ink)
+        line(24, "${formatMeters(result.distanceM)} m", 24, palette.distance)
+        line(46, "${formatPace(result.avgPaceSec)} /500m", 15, palette.pace)
+    }
+}
+
+private const val BADGE_DEGREES = 13f
+
+/** Moves badges that would overlap clockwise, keeping their order. */
+internal fun spread(degrees: List<Float>): List<Float> {
+    val result = degrees.toMutableList()
+    var previous = Float.NEGATIVE_INFINITY
+    for (index in degrees.indices.sortedBy { degrees[it] }) {
+        result[index] = max(degrees[index], previous + BADGE_DEGREES)
+        previous = result[index]
+    }
+    return result
+}
+
+private fun Palette.colorOf(kind: HighlightKind) =
+    when (kind) {
+        HighlightKind.FASTEST_SPLIT -> pace
+        HighlightKind.PEAK_POWER -> power
+        HighlightKind.MAX_RATE -> rate
+        HighlightKind.STEADY -> accent
+    }
+
+@Composable
+private fun HighlightCards(
+    result: SessionResult,
+    highlights: List<Highlight>,
+    modifier: Modifier = Modifier,
+) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    highlights.withIndex().chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((index, highlight) in row) {
+                HighlightCard(result, highlight, index + 1, Modifier.weight(1f).height(172.dp))
+            }
+            if (row.size == 1) Box(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HighlightCard(
+    result: SessionResult,
+    highlight: Highlight,
+    number: Int,
+    modifier: Modifier,
+) {
+    val color = palette.colorOf(highlight.kind)
+    Panel(
+        highlight.title,
+        modifier,
+        legend = {
+            Box(Modifier.size(20.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                Text("$number", style = MaterialTheme.typography.labelMedium, color = palette.onAccent)
+            }
+        },
+    ) {
+        Column {
+            Reading(highlight.value, palette.ink, Modifier.height(36.dp), highlight.unit)
+            for (detail in highlight.details) Caption(detail)
+            Sparkline(result, highlight, color, Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp))
+        }
+    }
+}
+
+/** The whole session in one line, with the time of the highlight marked. */
+@Composable
+private fun Sparkline(
+    result: SessionResult,
+    highlight: Highlight,
+    color: Color,
+    modifier: Modifier,
+) {
+    val muted = palette.muted
+    Canvas(modifier) {
+        val values = result.samples.mapNotNull { it.valueOf(highlight.metric) }.sorted()
+        if (values.isEmpty()) return@Canvas
+        val low = values.first()
+        val high = max(low + 1, values[(values.lastIndex * 0.98).toInt()])
+
+        fun x(timeSec: Double) = (size.width * timeSec / max(1.0, result.timeSec)).toFloat().coerceIn(0f, size.width)
+
+        fun path(range: ClosedFloatingPointRange<Double>) =
+            linePath(
+                result.samples.map { sample ->
+                    val value = sample.valueOf(highlight.metric)?.takeIf { sample.timeSec in range } ?: return@map null
+                    val fraction = ((value - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
+                    Offset(
+                        x(sample.timeSec),
+                        size.height * if (highlight.metric == Metric.PACE) fraction else 1 - fraction,
+                    )
+                },
+            )
+
+        val from = x(highlight.timeSec.start)
+        val width = max(3.dp.toPx(), x(highlight.timeSec.endInclusive) - from)
+        drawRect(color.copy(alpha = 0.18f), Offset(from, 0f), size.copy(width = width))
+        val stroke = { dp: Float ->
+            androidx.compose.ui.graphics.drawscope
+                .Stroke(dp.dp.toPx())
+        }
+        drawPath(path(0.0..result.timeSec), muted, alpha = 0.7f, style = stroke(1.4f))
+        drawPath(path(highlight.timeSec), color, style = stroke(2.2f))
+    }
+}

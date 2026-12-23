@@ -1,0 +1,115 @@
+package io.a6.rowingbridge
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import io.a6.rowingbridge.ant.AntConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** The rower that is connected to without asking. */
+data class KnownRower(
+    val address: String,
+    val name: String,
+)
+
+data class Targets(
+    val spmEnabled: Boolean = true,
+    val spmMin: Int = 20,
+    val spmMax: Int = 24,
+    val paceEnabled: Boolean = true,
+    val paceSec: Int = 135,
+) {
+    fun zone(spm: Double): Zone =
+        when {
+            !spmEnabled || spm <= 0 -> Zone.NONE
+            spm < spmMin -> Zone.LOW
+            spm > spmMax -> Zone.HIGH
+            else -> Zone.IN
+        }
+
+    companion object {
+        val SPM_RANGE = 10..50
+        val PACE_RANGE = 60..300
+    }
+}
+
+enum class Zone { NONE, LOW, IN, HIGH }
+
+data class Settings(
+    val rower: KnownRower? = null,
+    val lapMeters: Int = 500,
+    val record: Boolean = false,
+    val targets: Targets = Targets(),
+    val ant: AntConfig = AntConfig(),
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+) {
+    companion object {
+        val LAP_CHOICES = listOf(250, 500, 1000, 2000, 5000)
+    }
+}
+
+class SettingsStore(
+    private val preferences: SharedPreferences,
+) {
+    private val state = MutableStateFlow(load())
+    val settings: StateFlow<Settings> = state.asStateFlow()
+
+    fun update(change: (Settings) -> Settings) {
+        val new = change(state.value)
+        state.value = new
+        save(new)
+    }
+
+    private fun load(): Settings =
+        with(preferences) {
+            val default = Settings()
+            Settings(
+                rower = getString("rower.address", null)?.let { KnownRower(it, getString("rower.name", "")!!) },
+                lapMeters = getInt("lap", default.lapMeters),
+                record = getBoolean("record", default.record),
+                targets =
+                    Targets(
+                        spmEnabled = getBoolean("spm.enabled", default.targets.spmEnabled),
+                        spmMin = getInt("spm.min", default.targets.spmMin),
+                        spmMax = getInt("spm.max", default.targets.spmMax),
+                        paceEnabled = getBoolean("pace.enabled", default.targets.paceEnabled),
+                        paceSec = getInt("pace.seconds", default.targets.paceSec),
+                    ),
+                ant =
+                    AntConfig(
+                        deviceNumber = getInt("ant.device", default.ant.deviceNumber),
+                        manufacturerId = getInt("ant.manufacturer", default.ant.manufacturerId),
+                        productId = getInt("ant.product", default.ant.productId),
+                        hwRevision = getInt("ant.hw", default.ant.hwRevision),
+                        swMain = getInt("ant.sw", default.ant.swMain),
+                        swSupplemental = getInt("ant.swSupplemental", default.ant.swSupplemental),
+                        networkKey = getString("ant.key", default.ant.networkKey)!!,
+                    ),
+                theme = getString("theme", null)?.let(ThemeMode::valueOf) ?: default.theme,
+            )
+        }
+
+    private fun save(settings: Settings) =
+        preferences.edit {
+            putString("rower.address", settings.rower?.address)
+            putString("rower.name", settings.rower?.name)
+            putInt("lap", settings.lapMeters)
+            putBoolean("record", settings.record)
+            putBoolean("spm.enabled", settings.targets.spmEnabled)
+            putInt("spm.min", settings.targets.spmMin)
+            putInt("spm.max", settings.targets.spmMax)
+            putBoolean("pace.enabled", settings.targets.paceEnabled)
+            putInt("pace.seconds", settings.targets.paceSec)
+            putInt("ant.device", settings.ant.deviceNumber)
+            putInt("ant.manufacturer", settings.ant.manufacturerId)
+            putInt("ant.product", settings.ant.productId)
+            putInt("ant.hw", settings.ant.hwRevision)
+            putInt("ant.sw", settings.ant.swMain)
+            putInt("ant.swSupplemental", settings.ant.swSupplemental)
+            putString("ant.key", settings.ant.networkKey)
+            putString("theme", settings.theme.name)
+        }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rowing Bridge</string>
+    <string name="notification_channel">Rowing session</string>
+    <string name="notification_text">Session running, tap to return</string>
+</resources>

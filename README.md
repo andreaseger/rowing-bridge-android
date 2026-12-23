@@ -1,0 +1,46 @@
+# Rowing Bridge for Android
+
+Shows a Bluetooth rowing machine's live data and broadcasts it as an ANT+ rower through a USB ANT stick, so a Garmin
+watch can record the session. Native Android version of [rowing-bridge](https://github.com/andreaseger/rowing-bridge).
+
+- Works with SmartRow and with rowers that speak the Bluetooth fitness standard (FTMS). The app detects which one it is.
+- Pick the rower once; after that the app finds it by itself. It reconnects if the rower drops out mid-session.
+- Plugging in the ANT stick opens the app and grants it access. The stick can be replugged at any time, and a session
+  works without one too.
+- The session keeps running with the screen off or while another app is open.
+- Live gauge, power, force curve, timeline and 500 m splits, with target bands for stroke rate and pace. A summary at
+  the end. The layout adapts to phones and tablets in both orientations.
+- Sessions can be recorded to a JSON file.
+
+## Requirements
+
+- Android 13 or newer, with Bluetooth LE and USB host (OTG) support
+- An ANT+ USB stick (Dynastream/Garmin ANTUSB2 or ANTUSB-m, or a compatible one)
+- The ANT+ network key, entered once under _ANT+ settings_ on the setup screen.
+  [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md). It stays on the device
+  and is left out of cloud backups.
+
+## Development
+
+[mise](https://mise.jdx.dev) installs the JDK and ktlint. Gradle downloads the Android SDK, for which the tasks accept
+the [Android SDK license](https://developer.android.com/studio/terms).
+
+```bash
+mise install
+mise run check     # ktlint, Android lint, unit tests
+mise run format
+mise run build     # release APK in app/build/outputs/apk/release
+mise run install   # debug build on a connected device
+```
+
+Debug builds install next to the release and list a _Simulated SmartRow_ that replays a real recording, so the app can
+be tried without a rower.
+
+| Package   | Contents                                                        |
+| --------- | --------------------------------------------------------------- |
+| `rower`   | Bluetooth scan and connection, SmartRow and FTMS parsers        |
+| `ant`     | ANT+ messages, fitness equipment pages, USB stick               |
+| `session` | Turns telemetry into distance, splits, highlights and recording |
+| `ui`      | Compose screens                                                 |
+
+`Bridge` ties them together and `BridgeService` keeps it alive in the background.
