@@ -36,3 +36,23 @@ run = "./gradlew assembleRelease"
 description = "Build and install the debug app on a connected device"
 depends = ["licenses"]
 run = "./gradlew installDebug"
+
+[tasks.release]
+description = "Tag the next version (YYYY.MM.PATCH), for which CI then publishes a release"
+run = '''
+set -eu
+[ "$(git branch --show-current)" = main ] || { echo "Switch to main first" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "Commit your changes first" >&2; exit 1; }
+git fetch --quiet --force --tags origin main # "dev" moves
+[ -z "$(git rev-list HEAD..origin/main)" ] || { echo "Pull first" >&2; exit 1; }
+
+month=$(date +%Y.%m) patch=0
+while git rev-parse --quiet --verify "refs/tags/v$month.$patch" > /dev/null; do patch=$((patch + 1)); done
+version=$month.$patch
+if ! grep -qx "appVersion=$version" gradle.properties; then
+  sed -i.bak "s/^appVersion=.*/appVersion=$version/" gradle.properties && rm gradle.properties.bak
+  git commit --quiet --message "Release $version" gradle.properties
+fi
+git tag "v$version"
+git push --atomic origin main "v$version"
+'''
