@@ -2,11 +2,12 @@ package io.a6.rowingbridge
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsCompat
@@ -94,15 +95,16 @@ class MainActivity : ComponentActivity() {
         keepScreenOn: Boolean,
     ) {
         val view = LocalView.current
-        DisposableEffect(dark, hidden, keepScreenOn) {
+        LaunchedEffect(dark, hidden, keepScreenOn) {
             val controller = WindowInsetsControllerCompat(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             val bars = WindowInsetsCompat.Type.systemBars()
             if (hidden) controller.hide(bars) else controller.show(bars)
-            view.keepScreenOn = keepScreenOn
-            onDispose { view.keepScreenOn = false }
+            // Not View.keepScreenOn: after returning to the app, turning that off has no effect.
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (keepScreenOn) window.addFlags(flag) else window.clearFlags(flag)
         }
     }
 }

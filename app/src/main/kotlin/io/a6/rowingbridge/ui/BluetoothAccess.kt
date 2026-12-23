@@ -24,6 +24,9 @@ import io.a6.rowingbridge.rower.BluetoothFinder
 
 private val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
 
+/** Asked for along the way: a session works without it, but then no notification leads back to it. */
+private const val OPTIONAL_PERMISSION = Manifest.permission.POST_NOTIFICATIONS
+
 /**
  * Returns a function that runs an action once Bluetooth can be used, asking for
  * the permission and to turn it on only if that is needed.
@@ -51,7 +54,7 @@ fun rememberBluetoothAccess(bluetooth: BluetoothFinder): (action: () -> Unit) ->
 
     val permission =
         rememberLauncherForActivityResult(RequestMultiplePermissions()) { granted ->
-            if (granted.values.all { it }) continueWithPermission() else refused = true
+            if (PERMISSIONS.all { granted[it] == true }) continueWithPermission() else refused = true
         }
 
     if (refused) {
@@ -67,7 +70,7 @@ fun rememberBluetoothAccess(bluetooth: BluetoothFinder): (action: () -> Unit) ->
                         refused = false
                         // Android stops showing the request after it was denied twice.
                         if (PERMISSIONS.any(activity::shouldShowRequestPermissionRationale)) {
-                            permission.launch(PERMISSIONS)
+                            permission.launch(PERMISSIONS + OPTIONAL_PERMISSION)
                         } else {
                             val app = Uri.fromParts("package", activity.packageName, null)
                             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
@@ -82,6 +85,6 @@ fun rememberBluetoothAccess(bluetooth: BluetoothFinder): (action: () -> Unit) ->
     return { action ->
         pending = action
         val allowed = PERMISSIONS.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-        if (allowed) continueWithPermission() else permission.launch(PERMISSIONS)
+        if (allowed) continueWithPermission() else permission.launch(PERMISSIONS + OPTIONAL_PERMISSION)
     }
 }
