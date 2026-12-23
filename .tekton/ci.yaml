@@ -1,0 +1,102 @@
+# Checks and builds every pull request, push to main and version tag.
+# main replaces the APK of the "dev" prerelease; a tag "v<appVersion>" gets its own release.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: rowing-bridge-android-
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      (event == "pull_request" && target_branch == "main") ||
+      (event == "push" && (target_branch == "main" || target_branch.startsWith("refs/tags/v")))
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+spec:
+  timeouts:
+    pipeline: 30m
+  pipelineSpec:
+    tasks:
+      - name: apk
+        taskSpec:
+          stepTemplate:
+            image: ghcr.io/jdx/mise:2026.12.15-debian
+            workingDir: /src
+            env:
+              - {name: EVENT, value: "{{ event_type }}"}
+              - {name: REF, value: "{{ target_branch }}"}
+              - {name: REVISION, value: "{{ revision }}"}
+              - {name: REPO, value: "{{ repo_url }}"}
+            volumeMounts:
+              - {name: src, mountPath: /src}
+          steps:
+            - name: clone
+              script: |
+                #!/bin/sh -e
+                cp /git-auth/.gitconfig /git-auth/.git-credentials "$HOME"
+                git init -q
+                git fetch -q --depth 1 "$REPO" "$REVISION"
+                git checkout -q FETCH_HEAD
+              volumeMounts:
+                - {name: git-auth, mountPath: /git-auth, readOnly: true}
+            - name: build
+              computeResources:
+                requests: {cpu: "2", memory: 4Gi}
+                limits: {memory: 8Gi}
+              env:
+                - {name: MISE_TRUSTED_CONFIG_PATHS, value: /src}
+                - {name: MISE_DATA_DIR, value: /cache/mise}
+                - {name: GRADLE_USER_HOME, value: /cache/gradle}
+                - {name: ANDROID_HOME, value: /cache/android-sdk}
+                - name: SIGNING_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: rowing-bridge-android-signing, key: password, optional: true}
+              script: |
+                #!/bin/sh -e
+                case "$REF" in
+                  refs/tags/*) ;;
+                  *) export ORG_GRADLE_PROJECT_versionSuffix="-$(git rev-parse --short HEAD)" ;;
+                esac
+                if [ -f /signing/keystore ]; then export SIGNING_KEYSTORE=/signing/keystore; fi
+                mise run check
+                mise run build
+              volumeMounts:
+                - {name: cache, mountPath: /cache}
+                - {name: signing, mountPath: /signing, readOnly: true}
+            - name: publish
+              env:
+                - name: TOKEN
+                  valueFrom:
+                    secretKeyRef: {name: "{{ git_auth_secret }}", key: git-provider-token}
+              script: |
+                #!/bin/sh -e
+                [ "$EVENT" = push ] || exit 0
+                api="$(echo "$REPO" | sed -E 's|^(https?://[^/]+)/|\1/api/v1/repos/|; s|\.git$||')/releases"
+                forgejo() { curl -fsS --retry 3 -H "Authorization: token $TOKEN" "$@"; }
+                version=$(sed -n 's/^appVersion=//p' gradle.properties)
+                case "$REF" in
+                  refs/tags/*)
+                    tag=${REF#refs/tags/} title="$version" prerelease=false
+                    if [ "$tag" != "v$version" ]; then
+                      echo "Tag $tag does not match appVersion $version" >&2
+                      exit 1
+                    fi
+                    ;;
+                  *)
+                    tag=dev title="Latest build of main" prerelease=true
+                    # Recreated, so that the tag moves along. Both are missing the first time.
+                    curl -sS -X DELETE -H "Authorization: token $TOKEN" "$api/tags/$tag"
+                    curl -sS -X DELETE -H "Authorization: token $TOKEN" "${api%/releases}/tags/$tag"
+                    ;;
+                esac
+                id=$(forgejo --json "{\"tag_name\": \"$tag\", \"target_commitish\": \"$REVISION\",
+                  \"name\": \"$title\", \"body\": \"$REVISION\", \"prerelease\": $prerelease}" "$api" |
+                  grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+                forgejo -o /dev/null -F "attachment=@app/build/outputs/apk/release/app-release.apk" \
+                  "$api/$id/assets?name=rowing-bridge-$tag.apk"
+          volumes:
+            - name: src
+              emptyDir: {}
+            - name: cache
+              persistentVolumeClaim: {claimName: rowing-bridge-android-cache}
+            - name: signing
+              secret: {secretName: rowing-bridge-android-signing, optional: true}
+            - name: git-auth
+              secret: {secretName: "{{ git_auth_secret }}"}
