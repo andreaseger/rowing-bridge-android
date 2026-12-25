@@ -1,0 +1,52 @@
+# Runs on the GitHub mirror, only for version tags: publishes a release whose APK doesn't contain the ANT+ network key.
+# Forgejo's .tekton/ci.yaml is the actual CI. To save Actions minutes, nothing here runs for pull requests or main, and
+# the checks aren't repeated. There is no cache because a tag can't restore one that another tag saved.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare tag and appVersion
+        run: |
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match appVersion $version"
+            exit 1
+          fi
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }} # base64
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::The secret SIGNING_KEYSTORE is missing"
+            exit 1
+          fi
+          export SIGNING_KEYSTORE="$RUNNER_TEMP/keystore"
+          echo "$KEYSTORE" | base64 -d > "$SIGNING_KEYSTORE"
+          mise run build
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="rowing-bridge-$GITHUB_REF_NAME.apk"
+          mv app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --verify-tag --title "${GITHUB_REF_NAME#v}" --generate-notes \
+            --notes "Personal project, provided as is: no warranty, no support, use at your own risk."

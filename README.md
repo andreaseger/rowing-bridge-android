@@ -18,6 +18,10 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 
 Download the APK from the [latest release](https://github.com/andreaseger/rowing-bridge-android/releases/latest).
 
+> [!NOTE]
+> This is a personal project that works for me, with my rower and devices. It may not work with yours, and there is no
+> support. The app and the prebuilt APK come without any warranty; use them at your own risk.
+
 ## Requirements
 
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support
@@ -56,15 +60,12 @@ be tried without a rower.
 Development happens on a private Forgejo instance, which pushes `main` and the tags to GitHub. Pull requests on GitHub
 are welcome; they get merged on Forgejo and arrive on GitHub from there.
 
-Both run `check` and `build` on every pull request and on `main`:
-
-|                      | [GitHub Actions](.github/workflows/ci.yaml) | [Tekton](.tekton/ci.yaml) on Forgejo |
-| -------------------- | ------------------------------------------- | ------------------------------------ |
-| ANT+ network key     | Entered in the app                          | Built in                             |
-| Newest APK of `main` | Artifact of the workflow run                | `dev` prerelease                     |
+[Tekton](.tekton/ci.yaml) on Forgejo is the CI: it runs `check` and `build` on every pull request and on `main`, whose
+newest APK is the `dev` prerelease. [GitHub Actions](.github/workflows/release.yaml) only builds version tags, so pull
+requests on GitHub get no checks there.
 
 `mise run release` tags the next version (`YYYY.MM.PATCH`, such as `v2026.12.0`), for which both publish a release with
-their APK.
+their APK. The one from Forgejo has the ANT+ network key built in; with the one from GitHub, you enter it in the app.
 
 GitHub, Forgejo and local builds are signed with different keys, so they can't update each other: uninstall one before
 installing the other.
