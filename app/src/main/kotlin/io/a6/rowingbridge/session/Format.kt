@@ -49,4 +49,7 @@ fun formatMeters(meters: Double): String = "%,d".format(Locale.ROOT, meters.toLo
 
 fun formatInt(value: Double): String = value.roundToInt().toString()
 
-fun formatDecimal(value: Double): String = "%.1f".format(Locale.ROOT, value)
+fun formatDecimal(
+    value: Double,
+    digits: Int = 1,
+): String = "%.${digits}f".format(Locale.ROOT, value)

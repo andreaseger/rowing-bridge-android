@@ -17,5 +17,7 @@ class FormatTest {
         assertEquals("+5.2 s", formatDelta(5.21))
         assertEquals("±0.0 s", formatDelta(-0.01))
         assertEquals("3,247", formatMeters(3247.9))
+        assertEquals("20.5", formatDecimal(20.46))
+        assertEquals("1.10", formatDecimal(1.1, digits = 2))
     }
 }

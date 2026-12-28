@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,15 +37,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.a6.rowingbridge.AntStatus
 import io.a6.rowingbridge.Settings
+import io.a6.rowingbridge.Targets
 import io.a6.rowingbridge.session.LiveView
 import io.a6.rowingbridge.session.Metric
 import io.a6.rowingbridge.session.SessionTracker
@@ -51,6 +56,10 @@ import io.a6.rowingbridge.session.formatDecimal
 import io.a6.rowingbridge.session.formatInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Heights the tablet layouts are designed for, scaled to the actual screen. */
+private val LANDSCAPE_HEIGHT = 640.dp
+private val PORTRAIT_HEIGHT = 1280.dp
 
 /** Made to be read from the rowing seat and never touched; tablets get the extra panels. */
 @Composable
@@ -67,37 +76,55 @@ fun LiveScreen(
         .background(palette.background)
         .windowInsetsPadding(WindowInsets.displayCutout),
 ) {
-    val width = maxWidth
-    val height = maxHeight
-    val gauge = @Composable { modifier: Modifier -> LiveGauge(view, settings.targets, settings.lapMeters, modifier) }
-    if (width > height) {
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                gauge(Modifier.fillMaxSize().padding(4.dp))
-                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusLights(rowerConnected, ant, settings.record, onAllowStick)
+    val landscape = maxWidth > maxHeight
+    val tabletScale = maxHeight / if (landscape) LANDSCAPE_HEIGHT else PORTRAIT_HEIGHT
+    val tablet =
+        minOf(maxWidth, maxHeight) >= 500.dp && maxWidth / tabletScale >= if (landscape) 832.dp else 700.dp
+    val scale = if (tablet) tabletScale else 1f
+    // Never more than about half the height, so the panels keep their space.
+    val gaugeSize = minOf(maxWidth, maxHeight * if (tablet) 0.45f else 0.52f) / scale
+
+    val lights = @Composable { StatusLights(rowerConnected, ant, settings.record, onAllowStick) }
+    val gauge = @Composable { modifier: Modifier ->
+        LiveGauge(view, settings.targets, settings.lapMeters, modifier.padding(4.dp))
+    }
+    // Tablets of the same size report different densities, which must not change what fits.
+    val screenDensity = LocalDensity.current
+    val density = if (tablet) Density(screenDensity.density * scale, screenDensity.fontScale) else screenDensity
+    CompositionLocalProvider(LocalDensity provides density) {
+        if (landscape) {
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        gauge(Modifier.fillMaxSize())
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { lights() }
+                        HoldToStop(onStop, Modifier.align(Alignment.BottomStart).padding(10.dp))
+                    }
+                    if (tablet) StatTiles(view, Modifier.height(100.dp).padding(8.dp))
                 }
-                HoldToStop(onStop, Modifier.align(Alignment.BottomStart).padding(10.dp))
+                val panels = Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 8.dp)
+                if (tablet) TabletPanels(view, settings.targets, panels) else Panels(view, settings.targets, panels)
             }
-            val large = width >= 1000.dp && height >= 640.dp
-            Panels(view, settings, large, Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 8.dp))
-        }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            // Never more than about half the height, so the panels keep their space.
-            val gaugeSize = minOf(width, height * 0.52f)
-            gauge(Modifier.align(Alignment.CenterHorizontally).size(gaugeSize).padding(4.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusLights(rowerConnected, ant, settings.record, onAllowStick)
-                Box(Modifier.weight(1f))
-                HoldToStop(onStop)
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                gauge(Modifier.align(Alignment.CenterHorizontally).size(gaugeSize))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    lights()
+                    Box(Modifier.weight(1f))
+                    HoldToStop(onStop)
+                }
+                val panels = Modifier.weight(1f).padding(8.dp)
+                if (tablet) {
+                    StatTiles(view, Modifier.height(76.dp).padding(start = 8.dp, top = 8.dp, end = 8.dp))
+                    TabletPanels(view, settings.targets, panels)
+                } else {
+                    Panels(view, settings.targets, panels)
+                }
             }
-            val large = width >= 600.dp && height >= 1000.dp
-            Panels(view, settings, large, Modifier.weight(1f).padding(8.dp))
         }
     }
 }
@@ -105,34 +132,50 @@ fun LiveScreen(
 @Composable
 private fun Panels(
     view: LiveView,
-    settings: Settings,
-    large: Boolean,
+    targets: Targets,
     modifier: Modifier,
 ) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    StrokesPanel(view, settings.targets, Modifier.fillMaxWidth().weight(1.1f))
+    StrokesPanel(view, targets, Modifier.fillMaxWidth().weight(1.1f))
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ForcePanel(view.forceCurve, view.previousForceCurve, Modifier.weight(1.6f).fillMaxHeight())
-        PacePanel(view, settings.targets, Modifier.weight(1f).fillMaxHeight())
+        PacePanel(view, targets, Modifier.weight(1f).fillMaxHeight())
     }
-    if (!large) return@Column
-    Row(Modifier.fillMaxWidth().weight(0.5f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val tile = Modifier.weight(1f).fillMaxHeight()
-        StatTile("Strokes", "${view.strokes}", tile)
-        StatTile("Average rate", formatDecimal(view.avgSpm), tile, "spm", palette.rate)
-        StatTile("Stroke length", "%.2f".format(view.strokeLengthM), tile, "m")
-        StatTile("Energy", formatInt(view.kcal), tile, "kcal")
-        StatTile("Max power", formatInt(view.maxWatts), tile, "W", palette.power)
+}
+
+@Composable
+private fun TabletPanels(
+    view: LiveView,
+    targets: Targets,
+    modifier: Modifier,
+) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    StrokesPanel(view, targets, Modifier.fillMaxWidth().weight(1f))
+    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ForcePanel(view.forceCurve, view.previousForceCurve, Modifier.weight(1.6f).fillMaxHeight())
+        CurrentSplitPanel(view, targets, Modifier.weight(1f).fillMaxHeight())
     }
     Row(Modifier.fillMaxWidth().weight(1.3f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Panel("Last 5 min", Modifier.weight(2.5f).fillMaxHeight()) {
+        Panel("Last 5 min", Modifier.weight(1.6f).fillMaxHeight()) {
             Timeline(
                 view.recentSamples,
-                mapOf(Metric.PACE to view.avgPaceSec, Metric.WATTS to view.avgWatts),
+                mapOf(Metric.PACE to view.avgPaceSec, Metric.SPM to view.avgSpm),
                 windowSec = SessionTracker.RECENT_SECONDS,
             )
         }
         Panel("Splits", Modifier.weight(1f).fillMaxHeight()) { CompactSplits(view.splits) }
     }
+}
+
+@Composable
+private fun StatTiles(
+    view: LiveView,
+    modifier: Modifier,
+) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val tile = Modifier.weight(1f).fillMaxHeight()
+    StatTile("Strokes", "${view.strokes}", tile)
+    StatTile("Avg SPM", formatDecimal(view.avgSpm), tile, color = palette.rate)
+    StatTile("Length", formatDecimal(view.strokeLengthM, digits = 2), tile, "m")
+    StatTile("Energy", formatInt(view.kcal), tile, "kcal")
+    StatTile("Max power", formatInt(view.maxWatts), tile, "W", palette.power)
 }
 
 @Composable
