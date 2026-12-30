@@ -179,20 +179,34 @@ private fun FlatContent(
 }
 
 @Composable
-private fun Details(result: SessionResult) {
-    Panel("Splits", Modifier.fillMaxWidth()) { SplitsTable(result) }
-    Panel("Timeline", Modifier.fillMaxWidth().height(400.dp)) {
-        Timeline(
-            result.samples,
-            mapOf(
-                Metric.PACE to result.avgPaceSec,
-                Metric.SPM to result.avgSpm,
-                Metric.WATTS to result.avgWatts,
-            ),
-            splits = result.splits,
-        )
+private fun Details(result: SessionResult) =
+    BoxWithConstraints {
+        val splits = @Composable { modifier: Modifier -> Panel("Splits", modifier) { SplitsTable(result) } }
+        val timeline = @Composable { modifier: Modifier ->
+            Panel("Timeline", modifier.height(400.dp)) {
+                Timeline(
+                    result.samples,
+                    mapOf(
+                        Metric.PACE to result.avgPaceSec,
+                        Metric.SPM to result.avgSpm,
+                        Metric.WATTS to result.avgWatts,
+                    ),
+                    splits = result.splits,
+                )
+            }
+        }
+        if (maxWidth >= 840.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                splits(Modifier.weight(0.8f))
+                timeline(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                splits(Modifier.fillMaxWidth())
+                timeline(Modifier.fillMaxWidth())
+            }
+        }
     }
-}
 
 @Composable
 private fun rememberRecordingSaver(

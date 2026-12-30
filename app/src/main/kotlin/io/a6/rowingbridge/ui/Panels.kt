@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,11 +43,13 @@ import io.a6.rowingbridge.Targets
 import io.a6.rowingbridge.Zone
 import io.a6.rowingbridge.rower.ForceCurve
 import io.a6.rowingbridge.session.LiveView
+import io.a6.rowingbridge.session.SPLIT_METERS
 import io.a6.rowingbridge.session.SessionTracker
 import io.a6.rowingbridge.session.formatDelta
 import io.a6.rowingbridge.session.formatInt
 import io.a6.rowingbridge.session.formatPace
 import io.a6.rowingbridge.session.formatPaceShort
+import kotlin.math.ceil
 import kotlin.math.max
 import androidx.compose.ui.graphics.drawscope.Stroke as Outline
 
@@ -257,15 +260,43 @@ fun PacePanel(
     ) {
         Column(Modifier.fillMaxSize()) {
             Reading(formatPace(lastSplit?.paceSec ?: view.currentSplitPaceSec), palette.pace, Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Caption("Average")
-                if (targets.paceEnabled && view.avgPaceSec > 0) {
-                    val delta = view.avgPaceSec - targets.paceSec
-                    Caption(formatDelta(delta), color = if (delta <= 0) palette.power else palette.alert)
-                }
-            }
-            Reading(formatPace(view.avgPaceSec), palette.ink, Modifier.weight(1f))
-            if (targets.paceEnabled) Caption("target ${formatPaceShort(targets.paceSec.toDouble())}")
+            AveragePace(view, targets)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.AveragePace(
+    view: LiveView,
+    targets: Targets,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Caption("Average")
+        if (targets.paceEnabled && view.avgPaceSec > 0) {
+            val delta = view.avgPaceSec - targets.paceSec
+            Caption(formatDelta(delta), color = if (delta <= 0) palette.power else palette.alert)
+        }
+    }
+    Reading(formatPace(view.avgPaceSec), palette.ink, Modifier.weight(1f))
+    if (targets.paceEnabled) Caption("target ${formatPaceShort(targets.paceSec.toDouble())}")
+}
+
+/** The split being rowed and the average so far, for where the finished splits have a panel of their own. */
+@Composable
+fun CurrentSplitPanel(
+    view: LiveView,
+    targets: Targets,
+    modifier: Modifier = Modifier,
+) {
+    val meters = view.distanceM - view.splits.size * SPLIT_METERS
+    Panel(
+        "Split ${view.splits.size + 1}",
+        modifier,
+        legend = { Caption("${ceil(SPLIT_METERS - meters).toInt()} m left") },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Reading(formatPace(view.currentSplitPaceSec), palette.pace, Modifier.weight(1f))
+            AveragePace(view, targets)
         }
     }
 }
