@@ -175,7 +175,7 @@ private fun StatTiles(
     StatTile("Avg SPM", formatDecimal(view.avgSpm), tile, color = palette.rate)
     StatTile("Length", formatDecimal(view.strokeLengthM, digits = 2), tile, "m")
     StatTile("Energy", formatInt(view.kcal), tile, "kcal")
-    StatTile("Max power", formatInt(view.maxWatts), tile, "W", palette.power)
+    StatTile("Peak", formatInt(view.maxWatts), tile, "W", palette.power)
 }
 
 @Composable
