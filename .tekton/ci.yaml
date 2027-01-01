@@ -1,6 +1,7 @@
-# The CI, on the private Forgejo: the APK gets the ANT+ network key built in. The GitHub mirror only builds releases.
+# The CI, on the private Forgejo.
 # Checks and builds every pull request, push to main and version tag.
-# main replaces the APK of the "dev" prerelease; a tag "v<appVersion>" gets its own release.
+# main replaces the APK of the "dev" prerelease; a tag "v<appVersion>" gets its own release, here and with the
+# same APK on the GitHub mirror. Running a tag again only adds what is missing.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -49,9 +50,6 @@ spec:
                 - name: SIGNING_PASSWORD
                   valueFrom:
                     secretKeyRef: {name: rowing-bridge-android-signing, key: password, optional: true}
-                - name: ANT_NETWORK_KEY
-                  valueFrom:
-                    secretKeyRef: {name: rowing-bridge-android-ant, key: networkKey, optional: true}
               script: |
                 #!/bin/sh -e
                 case "$REF" in
@@ -82,6 +80,10 @@ spec:
                       echo "Tag $tag does not match appVersion $version" >&2
                       exit 1
                     fi
+                    if curl -sS -H "Authorization: token $TOKEN" "$api/tags/$tag" | grep -q browser_download_url; then
+                      echo "Already released"
+                      exit 0
+                    fi
                     ;;
                   *)
                     tag=dev title="Latest build of main" prerelease=true
@@ -95,6 +97,42 @@ spec:
                   grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
                 forgejo -o /dev/null -F "attachment=@app/build/outputs/apk/release/app-release.apk" \
                   "$api/$id/assets?name=rowing-bridge-$tag.apk"
+            - name: publish-github
+              env:
+                - {name: GITHUB_REPO, value: andreaseger/rowing-bridge-android}
+              script: |
+                #!/bin/sh -e
+                [ "$EVENT" = push ] || exit 0
+                case "$REF" in refs/tags/*) tag=${REF#refs/tags/} ;; *) exit 0 ;; esac
+                api="https://api.github.com/repos/$GITHUB_REPO"
+                # The login for ghcr.io, whose token may also write to repositories.
+                token=$(sed -n 's/.*"auth": *"\([^"]*\)".*/\1/p' /github/.dockerconfigjson | base64 -d | cut -d: -f2-)
+                github() { curl -fsS --retry 3 -H "Authorization: Bearer $token" "$@"; }
+                if github -o /dev/null "$api/releases/tags/$tag" 2> /dev/null; then
+                  echo "Already released"
+                  exit 0
+                fi
+                # Forgejo mirrors the tag. Without it, GitHub would create one itself.
+                tries=0
+                until github -o /dev/null "$api/git/ref/tags/$tag" 2> /dev/null; do
+                  tries=$((tries + 1))
+                  if [ "$tries" -ge 30 ]; then
+                    echo "Tag $tag did not arrive on GitHub" >&2
+                    exit 1
+                  fi
+                  sleep 10
+                done
+                # A draft until the APK is there.
+                id=$(github --json "{\"tag_name\": \"$tag\", \"name\": \"${tag#v}\", \"draft\": true,
+                  \"generate_release_notes\": true, \"body\":
+                  \"Personal project, provided as is: no warranty, no support, use at your own risk.\"}" \
+                  "$api/releases" | grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+                github -o /dev/null -H "Content-Type: application/vnd.android.package-archive" \
+                  --data-binary @app/build/outputs/apk/release/app-release.apk \
+                  "https://uploads.github.com/repos/$GITHUB_REPO/releases/$id/assets?name=rowing-bridge-$tag.apk"
+                github -o /dev/null -X PATCH --json '{"draft": false}' "$api/releases/$id"
+              volumeMounts:
+                - {name: github, mountPath: /github, readOnly: true}
           volumes:
             - name: src
               emptyDir: {}
@@ -102,5 +140,7 @@ spec:
               persistentVolumeClaim: {claimName: rowing-bridge-android-cache}
             - name: signing
               secret: {secretName: rowing-bridge-android-signing, optional: true}
+            - name: github
+              secret: {secretName: ghcr-push}
             - name: git-auth
               secret: {secretName: "{{ git_auth_secret }}"}
