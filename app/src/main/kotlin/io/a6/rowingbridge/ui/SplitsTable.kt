@@ -88,7 +88,7 @@ fun CompactSplits(splits: List<Split>) =
     }
 
 @Composable
-private fun TableRow(
+internal fun TableRow(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) = Row(
@@ -98,14 +98,14 @@ private fun TableRow(
 )
 
 @Composable
-private fun RowScope.HeaderCell(
+internal fun RowScope.HeaderCell(
     text: String,
     weight: Float = 1f,
     align: TextAlign = TextAlign.End,
 ) = Text(text, Modifier.weight(weight), color = palette.muted, fontSize = 12.sp, textAlign = align, maxLines = 1)
 
 @Composable
-private fun RowScope.Cell(
+internal fun RowScope.Cell(
     text: String,
     weight: Float = 1f,
     color: Color = palette.ink,

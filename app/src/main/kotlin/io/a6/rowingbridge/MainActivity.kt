@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         val settings by app.settings.settings.collectAsStateWithLifecycle()
         val phase by bridge.phase.collectAsStateWithLifecycle()
         val ant by bridge.ant.collectAsStateWithLifecycle()
-        val profile by app.profile.collectAsStateWithLifecycle()
+        val coach by app.coach.collectAsStateWithLifecycle()
         var planning by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(phase) {
             if (phase is Phase.Live) planning = false
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                         PlanScreen(
                             phase = current,
                             settings = settings,
-                            profile = profile,
+                            coach = coach,
                             bluetooth = app.bluetooth,
                             nearbyRowers = bridge::nearbyRowers,
                             onSettings = app.settings::update,
@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
                     FinishScreen(
                         current,
                         settings.lapMeters,
+                        settings.guideBy,
                         onNewSession = bridge::newSession,
                         onEffort = { effort -> app.setEffort(current.result.startedAtMs, effort) },
                     )

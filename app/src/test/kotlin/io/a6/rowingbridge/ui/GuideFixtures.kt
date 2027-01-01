@@ -1,6 +1,7 @@
 package io.a6.rowingbridge.ui
 
 import io.a6.rowingbridge.Zone
+import io.a6.rowingbridge.workout.Abilities
 import io.a6.rowingbridge.workout.Cue
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.GuideState
@@ -28,7 +29,8 @@ internal fun testWorkout(
     vararg steps: Step,
     goal: Goal = Goal.Distance(5000),
     type: WorkoutType = WorkoutType.REPEATS_500,
-) = Workout(type, goal, steps.toList())
+    abilities: Abilities = Abilities(150.0, 220.0),
+) = Workout(type, goal, steps.toList(), abilities)
 
 internal fun testState(
     workout: Workout,

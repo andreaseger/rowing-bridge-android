@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -51,11 +53,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.a6.rowingbridge.GuideBy
 import io.a6.rowingbridge.Phase
 import io.a6.rowingbridge.session.Highlight
 import io.a6.rowingbridge.session.HighlightKind
 import io.a6.rowingbridge.session.Metric
+import io.a6.rowingbridge.session.SPLIT_METERS
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionStore
 import io.a6.rowingbridge.session.formatDecimal
@@ -63,7 +68,16 @@ import io.a6.rowingbridge.session.formatDuration
 import io.a6.rowingbridge.session.formatInt
 import io.a6.rowingbridge.session.formatMeters
 import io.a6.rowingbridge.session.formatPace
+import io.a6.rowingbridge.session.formatPaceShort
 import io.a6.rowingbridge.session.highlights
+import io.a6.rowingbridge.workout.Measure
+import io.a6.rowingbridge.workout.StepKind
+import io.a6.rowingbridge.workout.StepRecord
+import io.a6.rowingbridge.workout.Tuning
+import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.finishTuningLine
+import io.a6.rowingbridge.workout.tuning
+import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,15 +87,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun FinishScreen(
     finished: Phase.Finished,
     lapMeters: Int,
+    guideBy: GuideBy,
     onNewSession: () -> Unit,
     onEffort: (Int?) -> Unit,
 ) {
     val result = finished.result
+    val workout = finished.workout
     val snackbar = remember { SnackbarHostState() }
     var unsaved by rememberSaveable { mutableStateOf(finished.recording != null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -127,11 +144,11 @@ fun FinishScreen(
                 }
 
                 flat -> {
-                    FlatContent(result, lapMeters, effort, changeEffort, actions, inset)
+                    FlatContent(result, lapMeters, guideBy, workout, effort, changeEffort, actions, inset)
                 }
 
                 else -> {
-                    Content(result, lapMeters, wide, effort, changeEffort, inset)
+                    Content(result, lapMeters, guideBy, workout, wide, effort, changeEffort, inset)
                 }
             }
         }
@@ -142,19 +159,31 @@ fun FinishScreen(
 private fun Content(
     result: SessionResult,
     lapMeters: Int,
+    guideBy: GuideBy,
+    workout: WorkoutRecord?,
     wide: Boolean,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
+    val nextTuning = remember(workout, effort) { workout?.let { tuning(it, effort) } }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Session complete", style = MaterialTheme.typography.headlineSmall)
         Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
-        if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort)
+        val rated = result.timeSec >= SessionStore.MIN_SESSION_SEC
+        if (wide && rated && workout != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EffortPanel(effort, onEffort, nextTuning, Modifier.weight(1f))
+                IntervalsPanel(workout, guideBy, Modifier.weight(1f))
+            }
+        } else {
+            if (rated) EffortPanel(effort, onEffort, nextTuning)
+            if (workout != null) IntervalsPanel(workout, guideBy)
+        }
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Summary(result, highlights, lapMeters, Modifier.weight(0.8f))
@@ -172,12 +201,15 @@ private fun Content(
 private fun FlatContent(
     result: SessionResult,
     lapMeters: Int,
+    guideBy: GuideBy,
+    workout: WorkoutRecord?,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     actions: @Composable (Modifier) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
+    val nextTuning = remember(workout, effort) { workout?.let { tuning(it, effort) } }
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
@@ -188,7 +220,8 @@ private fun FlatContent(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort)
+            if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort, nextTuning)
+            if (workout != null) IntervalsPanel(workout, guideBy)
             Totals(result)
             HighlightCards(result, highlights)
             Details(result)
@@ -197,9 +230,68 @@ private fun FlatContent(
 }
 
 @Composable
+private fun IntervalsPanel(
+    workout: WorkoutRecord,
+    guideBy: GuideBy,
+    modifier: Modifier = Modifier,
+) {
+    val work = workout.steps.filter { it.kind == StepKind.WORK }
+    if (work.isEmpty()) return
+    val title = if (workout.plannedWorkSteps == 1) "Main part" else "Intervals"
+    Panel(title, modifier) {
+        Column {
+            TableRow {
+                HeaderCell("#", 0.45f, TextAlign.Start)
+                HeaderCell("Target", 1.1f)
+                HeaderCell("Avg", 1.1f)
+                HeaderCell("SPM", 0.7f)
+                HeaderCell("Channel", 0.8f)
+            }
+            work.forEachIndexed { index, step ->
+                HorizontalDivider(color = palette.line.copy(alpha = 0.5f))
+                IntervalRow(index + 1, step, guideBy)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntervalRow(
+    number: Int,
+    step: StepRecord,
+    guideBy: GuideBy,
+) {
+    val target =
+        when {
+            step.judgedBy == Measure.RATE -> "${step.target.spm} spm"
+            guideBy == GuideBy.POWER -> "${formatInt(step.target.watts)} W"
+            else -> paceText(wattsToPace(step.target.watts))
+        }
+    val actual = if (guideBy == GuideBy.POWER) "${formatInt(step.avgWatts)} W" else paceText(stepPace(step))
+    val share = step.inChannel?.let { "${(it * 100).roundToInt()}%" } ?: DASH
+    TableRow(Modifier.alpha(if (step.complete) 1f else 0.5f)) {
+        Cell("$number", 0.45f, palette.muted, TextAlign.Start)
+        Cell(target, 1.1f)
+        Cell(actual, 1.1f)
+        Cell(formatDecimal(step.avgSpm), 0.7f, palette.rate)
+        Cell(share, 0.8f)
+    }
+}
+
+private fun stepPace(step: StepRecord): Double {
+    val time = step.endSec - step.startSec
+    val distance = step.endM - step.startM
+    if (time <= 0.0 || distance <= 0.0) return 0.0
+    return time / distance * SPLIT_METERS
+}
+
+private fun paceText(pace: Double): String = if (pace.isFinite() && pace > 0.0) formatPaceShort(pace) else DASH
+
+@Composable
 private fun EffortPanel(
     effort: Int?,
     onEffort: (Int?) -> Unit,
+    tuning: Tuning?,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(8.dp)
@@ -233,6 +325,13 @@ private fun EffortPanel(
                 }
             }
             Caption(effortCaption(effort))
+            if (tuning != null && (effort != null || tuning.percent != 0)) {
+                Text(
+                    finishTuningLine(tuning),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted,
+                )
+            }
         }
     }
 }
@@ -444,6 +543,7 @@ private fun FinishGauge(
 }
 
 private const val BADGE_DEGREES = 13f
+private const val DASH = "–"
 
 /** Moves badges that would overlap clockwise, keeping their order. */
 internal fun spread(degrees: List<Float>): List<Float> {

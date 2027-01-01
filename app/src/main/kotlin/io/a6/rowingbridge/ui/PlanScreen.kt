@@ -70,15 +70,18 @@ import io.a6.rowingbridge.session.formatInt
 import io.a6.rowingbridge.session.formatMeters
 import io.a6.rowingbridge.session.formatPaceShort
 import io.a6.rowingbridge.workout.Abilities
+import io.a6.rowingbridge.workout.Coach
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.Planner
 import io.a6.rowingbridge.workout.Profile
 import io.a6.rowingbridge.workout.StepEnd
 import io.a6.rowingbridge.workout.StepKind
+import io.a6.rowingbridge.workout.Tuning
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutType
-import io.a6.rowingbridge.workout.abilities
 import io.a6.rowingbridge.workout.plan
+import io.a6.rowingbridge.workout.planTuningLine
+import io.a6.rowingbridge.workout.suggest
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -107,7 +110,7 @@ internal data class StepEstimate(
 fun PlanScreen(
     phase: Phase,
     settings: Settings,
-    profile: Profile,
+    coach: Coach,
     bluetooth: BluetoothFinder,
     nearbyRowers: () -> Flow<List<FoundRower>>,
     onSettings: ((Settings) -> Settings) -> Unit,
@@ -119,10 +122,16 @@ fun PlanScreen(
     val error = (phase as? Phase.Setup)?.error
     val planning = settings.planning
     val goal = planning.goal()
-    val base = remember(profile, settings.targets.paceSec) { profile.abilities(settings.targets.paceSec) }
-    val plans =
-        remember(goal, base, planning.adjustments) {
+    val suggestions =
+        remember(coach, settings.targets.paceSec) {
             WorkoutType.entries.associateWith { type ->
+                coach.suggest(type, settings.targets.paceSec)
+            }
+        }
+    val plans =
+        remember(goal, suggestions, planning.adjustments) {
+            WorkoutType.entries.associateWith { type ->
+                val base = suggestions.getValue(type).abilities
                 val factor = 1.0 + planning.adjustment(type) / ADJUST_PERCENT
                 plan(
                     type,
@@ -132,6 +141,7 @@ fun PlanScreen(
             }
         }
     val selected = plans.getValue(planning.type)
+    val suggestion = suggestions.getValue(planning.type)
     val starter = rememberStartAction(bluetooth, settings.rower, nearbyRowers, selected, onStart)
 
     BackHandler(enabled = connecting != null, onBack = onCancel)
@@ -168,8 +178,8 @@ fun PlanScreen(
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 PlanCard(selected)
-                                TargetsCard(settings, base, onSettings)
-                                SessionsCard(profile)
+                                TargetsCard(settings, suggestion.abilities, suggestion.tuning, onSettings)
+                                SessionsCard(coach.profile)
                             }
                             StartArea(
                                 connecting,
@@ -199,8 +209,8 @@ fun PlanScreen(
                         },
                     )
                     PlanCard(selected)
-                    TargetsCard(settings, base, onSettings)
-                    SessionsCard(profile)
+                    TargetsCard(settings, suggestion.abilities, suggestion.tuning, onSettings)
+                    SessionsCard(coach.profile)
                     StartArea(
                         connecting,
                         error,
@@ -585,6 +595,7 @@ private fun SessionsCard(
 private fun TargetsCard(
     settings: Settings,
     base: Abilities,
+    tuning: Tuning?,
     onSettings: ((Settings) -> Settings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -671,6 +682,14 @@ private fun TargetsCard(
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }
+            }
+            tuning?.let { line ->
+                Text(
+                    planTuningLine(line),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                )
             }
             SwitchRow("Countdown beeps", "Before each interval starts", settings.beeps) { on ->
                 onSettings { it.copy(beeps = on) }

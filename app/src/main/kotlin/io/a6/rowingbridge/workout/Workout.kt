@@ -47,6 +47,7 @@ data class Workout(
     val type: WorkoutType,
     val goal: Goal,
     val steps: List<Step>,
+    val abilities: Abilities,
 )
 
 private const val WATTS_PER_PACE_CUBE = 2.8

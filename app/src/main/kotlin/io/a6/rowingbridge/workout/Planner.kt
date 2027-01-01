@@ -22,7 +22,7 @@ fun plan(
             is Goal.Distance -> distanceSteps(draftsFor(type, goal, abilities), goal)
             is Goal.Time -> timeSteps(drafts(type, goal.seconds.toDouble(), abilities))
         }
-    return Workout(type, goal, steps)
+    return Workout(type, goal, steps, abilities)
 }
 
 /** How long a distance takes depends on the plan itself, so this picks the duration whose plan fits best. */

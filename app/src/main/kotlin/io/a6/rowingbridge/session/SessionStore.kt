@@ -1,5 +1,13 @@
 package io.a6.rowingbridge.session
 
+import io.a6.rowingbridge.workout.Abilities
+import io.a6.rowingbridge.workout.Goal
+import io.a6.rowingbridge.workout.Measure
+import io.a6.rowingbridge.workout.StepKind
+import io.a6.rowingbridge.workout.StepRecord
+import io.a6.rowingbridge.workout.Target
+import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.WorkoutType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,6 +24,7 @@ data class SavedSession(
     val effort: Int? = null,
     /** Never deleted to make room. */
     val permanent: Boolean = false,
+    val workout: WorkoutRecord? = null,
 )
 
 /** Keeps sessions until they take more than [maxBytes]; then the oldest that aren't permanent have to go. */
@@ -42,6 +51,15 @@ class SessionStore(
             .mapNotNull(::read)
             .take(limit)
             .toList()
+
+    /** Walks the saved sessions lazily, newest first, while holding the store. */
+    @Synchronized
+    fun <T> read(block: (Sequence<SavedSession>) -> T): T =
+        block(
+            sessionFiles()
+                .asSequence()
+                .mapNotNull(::read),
+        )
 
     @Synchronized
     fun setEffort(
@@ -112,26 +130,29 @@ class SessionStore(
 
     private fun encode(session: SavedSession): JSONObject {
         val result = session.result
-        return JSONObject()
-            .put("version", VERSION)
-            .put("startedAtMs", result.startedAtMs)
-            .put("endedAtMs", result.endedAtMs)
-            .put("timeSec", result.timeSec)
-            .put("distanceM", result.distanceM)
-            .put("strokes", result.strokes)
-            .put("kcal", result.kcal)
-            .put("avgPaceSec", result.avgPaceSec)
-            .put("avgSpm", result.avgSpm)
-            .put("avgWatts", result.avgWatts)
-            .put("spmDeviation", result.spmDeviation)
-            .put("splits", JSONArray().apply { result.splits.forEach { put(encodeSplit(it)) } })
-            .put("fastestSplit", result.fastestSplit?.let(::encodeSplit) ?: JSONObject.NULL)
-            .put("slowestSplit", result.slowestSplit?.let(::encodeSplit) ?: JSONObject.NULL)
-            .put("maxWatts", result.maxWatts?.let(::encodePeak) ?: JSONObject.NULL)
-            .put("maxSpm", result.maxSpm?.let(::encodePeak) ?: JSONObject.NULL)
-            .put("steady", result.steady?.let(::encodeSteady) ?: JSONObject.NULL)
-            .put("samples", JSONArray().apply { result.samples.forEach { put(encodeSample(it)) } })
-            .put("effort", session.effort ?: JSONObject.NULL)
+        val json =
+            JSONObject()
+                .put("version", VERSION)
+                .put("startedAtMs", result.startedAtMs)
+                .put("endedAtMs", result.endedAtMs)
+                .put("timeSec", result.timeSec)
+                .put("distanceM", result.distanceM)
+                .put("strokes", result.strokes)
+                .put("kcal", result.kcal)
+                .put("avgPaceSec", result.avgPaceSec)
+                .put("avgSpm", result.avgSpm)
+                .put("avgWatts", result.avgWatts)
+                .put("spmDeviation", result.spmDeviation)
+                .put("splits", JSONArray().apply { result.splits.forEach { put(encodeSplit(it)) } })
+                .put("fastestSplit", result.fastestSplit?.let(::encodeSplit) ?: JSONObject.NULL)
+                .put("slowestSplit", result.slowestSplit?.let(::encodeSplit) ?: JSONObject.NULL)
+                .put("maxWatts", result.maxWatts?.let(::encodePeak) ?: JSONObject.NULL)
+                .put("maxSpm", result.maxSpm?.let(::encodePeak) ?: JSONObject.NULL)
+                .put("steady", result.steady?.let(::encodeSteady) ?: JSONObject.NULL)
+                .put("samples", JSONArray().apply { result.samples.forEach { put(encodeSample(it)) } })
+                .put("effort", session.effort ?: JSONObject.NULL)
+        session.workout?.let { json.put("workout", encodeWorkout(it)) }
+        return json
     }
 
     private fun decode(json: JSONObject): SavedSession {
@@ -169,8 +190,99 @@ class SessionStore(
                     },
             )
         val effort = if (json.isNull("effort")) null else json.getInt("effort")
-        return SavedSession(result, effort)
+        val workout =
+            if (json.isNull("workout")) {
+                null
+            } else {
+                try {
+                    decodeWorkout(json.getJSONObject("workout"))
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        return SavedSession(result, effort, workout = workout)
     }
+
+    private fun encodeWorkout(record: WorkoutRecord): JSONObject =
+        JSONObject()
+            .put("type", record.type.name)
+            .put("goal", encodeGoal(record.goal))
+            .put(
+                "abilities",
+                JSONObject()
+                    .putFinite("steadyWatts", record.abilities.steadyWatts)
+                    .putFinite("intervalWatts", record.abilities.intervalWatts),
+            ).put("plannedWorkSteps", record.plannedWorkSteps)
+            .put("steps", JSONArray().apply { record.steps.forEach { put(encodeStepRecord(it)) } })
+
+    private fun decodeWorkout(json: JSONObject): WorkoutRecord {
+        val goalJson = json.getJSONObject("goal")
+        val goal =
+            when (goalJson.getString("kind")) {
+                "distance" -> Goal.Distance(goalJson.getInt("meters"))
+                "time" -> Goal.Time(goalJson.getInt("seconds"))
+                else -> throw IllegalArgumentException("Unknown goal")
+            }
+        val abilitiesJson = json.getJSONObject("abilities")
+        val abilities =
+            Abilities(
+                steadyWatts = abilitiesJson.doubleOrZero("steadyWatts"),
+                intervalWatts = abilitiesJson.doubleOrZero("intervalWatts"),
+            )
+        val stepsJson = json.getJSONArray("steps")
+        val steps =
+            List(stepsJson.length()) { index ->
+                val step = stepsJson.getJSONObject(index)
+                StepRecord(
+                    kind = StepKind.valueOf(step.getString("kind")),
+                    target = Target(watts = step.doubleOrZero("watts"), spm = step.getInt("spm")),
+                    judgedBy = Measure.valueOf(step.getString("judgedBy")),
+                    startSec = step.doubleOrZero("startSec"),
+                    endSec = step.doubleOrZero("endSec"),
+                    startM = step.doubleOrZero("startM"),
+                    endM = step.doubleOrZero("endM"),
+                    complete = step.getBoolean("complete"),
+                    inChannel = step.optionalDouble("inChannel"),
+                    above = step.optionalDouble("above"),
+                    avgWatts = step.doubleOrZero("avgWatts"),
+                    avgSpm = step.doubleOrZero("avgSpm"),
+                )
+            }
+        return WorkoutRecord(
+            type = WorkoutType.valueOf(json.getString("type")),
+            goal = goal,
+            abilities = abilities,
+            steps = steps,
+            plannedWorkSteps = json.getInt("plannedWorkSteps"),
+        )
+    }
+
+    private fun encodeGoal(goal: Goal): JSONObject =
+        when (goal) {
+            is Goal.Distance -> {
+                JSONObject().put("kind", "distance").put("meters", goal.meters)
+            }
+
+            is Goal.Time -> {
+                JSONObject().put("kind", "time").put("seconds", goal.seconds)
+            }
+        }
+
+    private fun encodeStepRecord(step: StepRecord): JSONObject =
+        JSONObject()
+            .put("kind", step.kind.name)
+            .put("watts", step.target.watts.finite())
+            .put("spm", step.target.spm)
+            .put("judgedBy", step.judgedBy.name)
+            .put("startSec", step.startSec.finite())
+            .put("endSec", step.endSec.finite())
+            .put("startM", step.startM.finite())
+            .put("endM", step.endM.finite())
+            .put("complete", step.complete)
+            .put("inChannel", step.inChannel?.finite() ?: JSONObject.NULL)
+            .put("above", step.above?.finite() ?: JSONObject.NULL)
+            .put("avgWatts", step.avgWatts.finite())
+            .put("avgSpm", step.avgSpm.finite())
 
     private fun encodeSplit(split: Split) =
         JSONObject()
@@ -252,3 +364,15 @@ class SessionStore(
 private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
 private fun JSONObject.objectOrNull(key: String): JSONObject? = if (isNull(key)) null else getJSONObject(key)
+
+private fun Double.finite(): Any = if (isFinite()) this else JSONObject.NULL
+
+private fun JSONObject.putFinite(
+    key: String,
+    value: Double,
+): JSONObject = put(key, value.finite())
+
+private fun JSONObject.doubleOrZero(key: String): Double = if (isNull(key)) 0.0 else getDouble(key)
+
+private fun JSONObject.optionalDouble(key: String): Double? =
+    if (isNull(key)) null else getDouble(key).takeIf { it.isFinite() }

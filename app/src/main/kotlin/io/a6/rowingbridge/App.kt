@@ -8,9 +8,9 @@ import io.a6.rowingbridge.rower.withSimulation
 import io.a6.rowingbridge.session.SavedSession
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionStore
-import io.a6.rowingbridge.workout.PROFILE_SESSIONS
-import io.a6.rowingbridge.workout.Profile
-import io.a6.rowingbridge.workout.learnProfile
+import io.a6.rowingbridge.workout.Coach
+import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.learnCoach
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
@@ -28,8 +29,8 @@ class App : Application() {
     val bluetooth by lazy { BluetoothFinder(this) }
     private val store by lazy { SessionStore(File(filesDir, "sessions")) }
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val profileState = MutableStateFlow(Profile())
-    val profile: StateFlow<Profile> = profileState.asStateFlow()
+    private val coachState = MutableStateFlow(Coach())
+    val coach: StateFlow<Coach> = coachState.asStateFlow()
 
     val bridge by lazy {
         Bridge(
@@ -46,7 +47,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        storeScope.launch { updateProfile() }
+        storeScope.launch { updateCoach() }
     }
 
     fun setEffort(
@@ -56,25 +57,32 @@ class App : Application() {
         storeScope.launch {
             try {
                 store.setEffort(startedAtMs, effort)
+                updateCoach()
             } catch (e: IOException) {
                 Log.w(TAG, "Could not save effort", e)
             }
         }
     }
 
-    private fun saveSession(result: SessionResult) {
+    private fun saveSession(
+        result: SessionResult,
+        workout: WorkoutRecord?,
+    ) {
         storeScope.launch {
             try {
-                store.save(SavedSession(result))
-                updateProfile()
+                store.save(SavedSession(result, workout = workout))
+                withContext(Dispatchers.Main) {
+                    settings.update { it.copy(planning = it.planning.afterWorkoutSaved(workout, result.timeSec)) }
+                }
+                updateCoach()
             } catch (e: IOException) {
                 Log.w(TAG, "Could not save session", e)
             }
         }
     }
 
-    private fun updateProfile() {
-        profileState.value = learnProfile(store.load(limit = PROFILE_SESSIONS))
+    private fun updateCoach() {
+        coachState.value = store.read(::learnCoach)
     }
 
     private companion object {

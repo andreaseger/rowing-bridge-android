@@ -24,7 +24,7 @@ class WorkoutEngineTest {
     private fun workout(
         goal: Goal,
         vararg steps: Step,
-    ) = Workout(WorkoutType.STEADY, goal, steps.toList())
+    ) = Workout(WorkoutType.STEADY, goal, steps.toList(), Abilities(150.0, 220.0))
 
     private class Driver(
         workout: Workout,
@@ -670,6 +670,88 @@ class WorkoutEngineTest {
         }
         assertTrue(sawWork)
         assertTrue(finished)
+    }
+
+    @Test
+    fun `record keeps every step with stroke averages and shares`() {
+        val workout =
+            Workout(
+                WorkoutType.STEADY,
+                Goal.Time(20),
+                listOf(step(StepKind.WORK, StepEnd.Time(20.0), watts = 200.0, spm = 24)),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        driver.stroke(10.0, 200.0, 24.0)
+        driver.stroke(13.0, 240.0, 24.0)
+        driver.stroke(16.0, 150.0, 24.0)
+        driver.stroke(19.0, 200.0, 24.0)
+        val state = driver.tick(20.0)
+        assertTrue(state.finished)
+
+        val record = driver.engine.record()
+
+        assertEquals(WorkoutType.STEADY, record.type)
+        assertEquals(Goal.Time(20), record.goal)
+        assertEquals(Abilities(150.0, 220.0), record.abilities)
+        assertEquals(1, record.plannedWorkSteps)
+        val only = record.steps.single()
+        assertEquals(StepKind.WORK, only.kind)
+        assertEquals(Target(200.0, 24), only.target)
+        assertEquals(Measure.POWER, only.judgedBy)
+        assertEquals(0.0, only.startSec, 0.0)
+        assertEquals(20.0, only.endSec, 0.0)
+        assertEquals(0.0, only.startM, 0.0)
+        assertEquals(0.0, only.endM, 0.0)
+        assertTrue(only.complete)
+        assertEquals(0.5, only.inChannel!!, 1e-9)
+        assertEquals(0.25, only.above!!, 1e-9)
+        assertEquals(197.5, only.avgWatts, 1e-9)
+        assertEquals(24.0, only.avgSpm, 1e-9)
+    }
+
+    @Test
+    fun `record of a stopped workout stops at the last reading`() {
+        val workout =
+            Workout(
+                WorkoutType.REPEATS_500,
+                Goal.Time(30),
+                listOf(
+                    step(StepKind.WARM_UP, StepEnd.Time(10.0), watts = 100.0, spm = 20),
+                    step(StepKind.WORK, StepEnd.Time(10.0), watts = 200.0, spm = 24),
+                    step(StepKind.WORK, StepEnd.Time(10.0), watts = 200.0, spm = 24),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        driver.stroke(5.0, 100.0, 20.0)
+        driver.tick(11.0)
+        driver.tick(13.0)
+
+        val record = driver.engine.record()
+
+        assertEquals(2, record.plannedWorkSteps)
+        assertEquals(2, record.steps.size)
+        val warm = record.steps[0]
+        assertEquals(StepKind.WARM_UP, warm.kind)
+        assertTrue(warm.complete)
+        assertEquals(0.0, warm.startSec, 0.0)
+        assertEquals(10.0, warm.endSec, 1e-9)
+        assertNull(warm.inChannel)
+        assertNull(warm.above)
+        assertEquals(100.0, warm.avgWatts, 1e-9)
+        assertEquals(20.0, warm.avgSpm, 1e-9)
+        val work = record.steps[1]
+        assertEquals(StepKind.WORK, work.kind)
+        assertFalse(work.complete)
+        assertEquals(10.0, work.startSec, 1e-9)
+        assertEquals(13.0, work.endSec, 1e-9)
+        assertNull(work.inChannel)
+        assertNull(work.above)
+        assertEquals(0.0, work.avgWatts, 0.0)
+        assertEquals(0.0, work.avgSpm, 0.0)
     }
 
     @Test
