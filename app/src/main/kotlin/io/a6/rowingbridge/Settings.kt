@@ -17,6 +17,8 @@ enum class GoalKind { DISTANCE, TIME }
 
 enum class GuideBy { PACE, POWER }
 
+enum class GuideView { TRACK, BOAT }
+
 data class Planning(
     val goalKind: GoalKind = GoalKind.DISTANCE,
     val distanceM: Int = DEFAULT_DISTANCE_M,
@@ -86,6 +88,7 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val planning: Planning = Planning(),
     val guideBy: GuideBy = GuideBy.PACE,
+    val guideView: GuideView = GuideView.TRACK,
     val beeps: Boolean = true,
     val adjustWhileRowing: Boolean = false,
 ) {
@@ -154,6 +157,7 @@ class SettingsStore(
                                 }.filterValues { it != 0 },
                     ),
                 guideBy = getString("guideBy", null)?.let(GuideBy::valueOf) ?: default.guideBy,
+                guideView = getString("guideView", null)?.let(GuideView::valueOf) ?: default.guideView,
                 beeps = getBoolean("beeps", default.beeps),
                 adjustWhileRowing = getBoolean("adjustWhileRowing", default.adjustWhileRowing),
             )
@@ -186,6 +190,7 @@ class SettingsStore(
                 putInt("planning.adjust.${type.name}", settings.planning.adjustment(type))
             }
             putString("guideBy", settings.guideBy.name)
+            putString("guideView", settings.guideView.name)
             putBoolean("beeps", settings.beeps)
             putBoolean("adjustWhileRowing", settings.adjustWhileRowing)
         }

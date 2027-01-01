@@ -40,12 +40,14 @@ class GuidedPreviewActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val startAt = intent.getIntExtra("at", 0).coerceAtLeast(0).toDouble()
         val guideBy = enumExtra("by", GuideBy.POWER)
+        val guideView = enumExtra("view", GuideView.TRACK)
         val type = enumExtra("type", WorkoutType.REPEATS_500)
         val light = intent.getBooleanExtra("light", false)
         val slow = intent.getBooleanExtra("slow", false)
         val settings =
             Settings(
                 guideBy = guideBy,
+                guideView = guideView,
                 beeps = false,
                 theme = if (light) ThemeMode.LIGHT else ThemeMode.DARK,
             )
