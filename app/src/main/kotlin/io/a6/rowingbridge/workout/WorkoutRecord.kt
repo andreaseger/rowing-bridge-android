@@ -7,6 +7,8 @@ data class WorkoutRecord(
     val abilities: Abilities,
     val steps: List<StepRecord>,
     val plannedWorkSteps: Int = steps.count { it.kind == StepKind.WORK },
+    /** Targets of all planned work steps, including ones never started. */
+    val plannedWatts: List<Double> = steps.filter { it.kind == StepKind.WORK }.map { it.target.watts },
 )
 
 data class StepRecord(

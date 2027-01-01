@@ -55,7 +55,7 @@ fun learnCoach(sessions: Sequence<SavedSession>): Coach {
                 fallback.clear()
             }
             if (plain.size < PROFILE_SESSIONS) plain += session
-        } else {
+        } else if (!workout.type.benchmark) {
             if (workout.type !in last) last[workout.type] = LastWorkout(workout, session.effort)
             if (!sawPlain && fallback.size < PROFILE_SESSIONS) fallback += session
         }

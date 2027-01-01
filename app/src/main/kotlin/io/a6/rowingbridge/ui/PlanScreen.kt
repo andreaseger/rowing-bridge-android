@@ -72,6 +72,9 @@ import io.a6.rowingbridge.session.formatInt
 import io.a6.rowingbridge.session.formatMeters
 import io.a6.rowingbridge.session.formatPaceShort
 import io.a6.rowingbridge.workout.Abilities
+import io.a6.rowingbridge.workout.Attempt
+import io.a6.rowingbridge.workout.AttemptDetail
+import io.a6.rowingbridge.workout.Benchmarks
 import io.a6.rowingbridge.workout.Coach
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.Planner
@@ -81,10 +84,13 @@ import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.Suggestion
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.attempts
 import io.a6.rowingbridge.workout.benchmark
+import io.a6.rowingbridge.workout.changeFrom
 import io.a6.rowingbridge.workout.intervals
 import io.a6.rowingbridge.workout.plan
 import io.a6.rowingbridge.workout.planTuningLine
+import io.a6.rowingbridge.workout.previousAttempt
 import io.a6.rowingbridge.workout.suggest
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.delay
@@ -115,9 +121,11 @@ fun PlanScreen(
     phase: Phase,
     settings: Settings,
     coach: Coach,
+    benchmarks: Benchmarks,
     bluetooth: BluetoothFinder,
     nearbyRowers: () -> Flow<List<FoundRower>>,
     onSettings: ((Settings) -> Settings) -> Unit,
+    onBenchmark: (WorkoutType) -> Unit,
     onStart: (FoundRower?, Workout?) -> Unit,
     onCancel: () -> Unit,
     onBack: () -> Unit,
@@ -183,6 +191,7 @@ fun PlanScreen(
                                 plans,
                                 onSelect = selectType,
                             )
+                            BenchmarksSection(benchmarks, onBenchmark)
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Column(
@@ -218,6 +227,7 @@ fun PlanScreen(
                         plans,
                         onSelect = selectType,
                     )
+                    BenchmarksSection(benchmarks, onBenchmark)
                     PlanCard(selected)
                     TargetsCard(selectedType, settings, suggestion, onSettings)
                     SessionsCard(coach.profile)
@@ -328,7 +338,7 @@ private fun GoalSection(
 }
 
 @Composable
-private fun RepeatButton(
+internal fun RepeatButton(
     label: String,
     description: String,
     enabled: Boolean,
@@ -377,7 +387,7 @@ private fun RepeatButton(
     }
 }
 
-private val WorkoutType.title: String
+internal val WorkoutType.title: String
     get() =
         when (this) {
             WorkoutType.STEADY -> "Steady"
@@ -390,7 +400,7 @@ private val WorkoutType.title: String
             WorkoutType.STEP_TEST -> "Step test"
         }
 
-private val WorkoutType.tagline: String
+internal val WorkoutType.tagline: String
     get() =
         when (this) {
             WorkoutType.STEADY -> "one even piece"
@@ -399,8 +409,8 @@ private val WorkoutType.tagline: String
             WorkoutType.PYRAMID -> "up and back down"
             WorkoutType.SPRINTS -> "30 s hard, 30 s easy"
             WorkoutType.SURPRISE -> "tap again to shuffle"
-            WorkoutType.COOPER -> "12 minutes all out"
-            WorkoutType.STEP_TEST -> "every 2 minutes a bit harder"
+            WorkoutType.COOPER -> "12 minutes, as far as you can"
+            WorkoutType.STEP_TEST -> "every 2 minutes a bit harder, until you can't"
         }
 
 @Composable
@@ -470,7 +480,89 @@ private fun WorkoutCard(
 }
 
 @Composable
-private fun PlanCard(
+private fun BenchmarksSection(
+    benchmarks: Benchmarks,
+    onBenchmark: (WorkoutType) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Benchmarks",
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.ink,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (type in listOf(WorkoutType.COOPER, WorkoutType.STEP_TEST)) {
+                BenchmarkCard(
+                    type,
+                    benchmarks.attempts(type),
+                    onClick = { onBenchmark(type) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkCard(
+    type: WorkoutType,
+    attempts: List<Attempt>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = palette
+    val last = attempts.firstOrNull()
+    val result =
+        if (last == null) {
+            "not done yet"
+        } else {
+            val text = resultText(last)
+            when (val detail = last.detail) {
+                is AttemptDetail.Cooper -> {
+                    val change = changeFrom(last, previousAttempt(attempts, last.startedAtMs))
+                    if (change == null) text else "$text · ${changeText(change, type)}"
+                }
+
+                is AttemptDetail.StepTest -> {
+                    "$text · ${detailText(detail)}"
+                }
+            }
+        }
+    Card(
+        modifier =
+            modifier
+                .heightIn(min = 116.dp)
+                .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.panel),
+        border = BorderStroke(1.dp, palette.line),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                type.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.ink,
+                maxLines = 1,
+            )
+            Text(
+                type.tagline,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                maxLines = 2,
+            )
+            Text(
+                result,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (last == null) palette.muted else palette.ink,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PlanCard(
     workout: Workout,
     modifier: Modifier = Modifier,
 ) {
@@ -765,7 +857,7 @@ private fun TargetsCard(
 }
 
 @Composable
-private fun StartArea(
+internal fun StartArea(
     connecting: Phase.Connecting?,
     error: String?,
     onStart: () -> Unit,

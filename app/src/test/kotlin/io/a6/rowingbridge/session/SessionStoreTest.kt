@@ -217,6 +217,61 @@ class SessionStoreTest {
             plannedWorkSteps = 1,
         )
 
+    private fun cooperRecord() =
+        WorkoutRecord(
+            type = WorkoutType.COOPER,
+            goal = Goal.Time(1_380),
+            abilities = Abilities(150.0, 220.0),
+            steps =
+                listOf(
+                    StepRecord(
+                        kind = StepKind.WORK,
+                        target = Target(200.0, 26),
+                        judgedBy = Measure.POWER,
+                        startSec = 420.0,
+                        endSec = 1_140.0,
+                        startM = 0.0,
+                        endM = 2_940.0,
+                        complete = true,
+                        inChannel = 0.8,
+                        above = 0.1,
+                        avgWatts = 200.0,
+                        avgSpm = 26.0,
+                    ),
+                ),
+            plannedWorkSteps = 1,
+            plannedWatts = listOf(200.0),
+        )
+
+    private fun stepTestRecord(
+        plannedWatts: List<Double>,
+        started: Int = plannedWatts.size,
+        complete: Boolean,
+    ) = WorkoutRecord(
+        type = WorkoutType.STEP_TEST,
+        goal = Goal.Time(1_440),
+        abilities = Abilities(150.0, 220.0),
+        steps =
+            plannedWatts.take(started).mapIndexed { index, target ->
+                StepRecord(
+                    kind = StepKind.WORK,
+                    target = Target(target, 18 + 2 * index),
+                    judgedBy = Measure.POWER,
+                    startSec = index * 120.0,
+                    endSec = (index + 1) * 120.0,
+                    startM = index * 500.0,
+                    endM = (index + 1) * 500.0,
+                    complete = complete && index == 0,
+                    inChannel = 1.0,
+                    above = 0.0,
+                    avgWatts = target,
+                    avgSpm = 18.0 + 2 * index,
+                )
+            },
+        plannedWorkSteps = plannedWatts.size,
+        plannedWatts = plannedWatts,
+    )
+
     private fun readJson(file: File): JSONObject =
         GZIPInputStream(FileInputStream(file)).bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
 
@@ -281,6 +336,65 @@ class SessionStoreTest {
         assertEquals(result, loaded.result)
         assertEquals(6, loaded.effort)
         assertNull(loaded.workout)
+    }
+
+    @Test
+    fun `planned watts round trip even when the test stopped early`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val watts = listOf(90.0, 105.0, 120.0, 135.0, 150.0, 170.0, 190.0, 220.0)
+        val workout = stepTestRecord(watts, started = 2, complete = true)
+
+        store.save(SavedSession(result, workout = workout))
+
+        assertEquals(workout, store.load().single().workout)
+    }
+
+    @Test
+    fun `old benchmark files without planned watts keep only the started steps`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val watts = listOf(90.0, 105.0, 120.0, 135.0, 150.0, 170.0, 190.0, 220.0)
+        val workout = stepTestRecord(watts, started = 2, complete = true)
+
+        store.save(SavedSession(result, workout = workout))
+        val file = directory.listFiles().orEmpty().single()
+        val json = readJson(file)
+        json.getJSONObject("workout").remove("plannedWatts")
+        writeJson(file, json)
+
+        val old = store.load().single().workout!!
+        assertEquals(8, old.plannedWorkSteps)
+        assertEquals(listOf(90.0, 105.0), old.plannedWatts)
+    }
+
+    @Test
+    fun `benchmark attempts are saved permanent and reading permanent skips the rest`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val results = sessions(4)
+        val cooper = cooperRecord()
+        val unfinished = stepTestRecord(listOf(90.0, 105.0), complete = false)
+
+        store.save(SavedSession(results[0]))
+        store.save(SavedSession(results[1], workout = unfinished))
+        store.save(SavedSession(results[2], workout = cooper))
+        store.save(SavedSession(results[3], workout = cooper))
+
+        val loaded = store.load()
+        assertEquals(listOf(true, true, false, false), loaded.map { it.permanent })
+        assertTrue(File(directory, "${results[3].startedAtMs}-permanent.json.gz").isFile)
+        assertTrue(File(directory, "${results[2].startedAtMs}-permanent.json.gz").isFile)
+        assertFalse(File(directory, "${results[0].startedAtMs}-permanent.json.gz").isFile)
+
+        val permanent =
+            store.readPermanent { sessions ->
+                sessions.map { it.result.startedAtMs to it.workout }.toList()
+            }
+        assertEquals(listOf(results[3].startedAtMs, results[2].startedAtMs), permanent.map { it.first })
+        assertTrue(permanent.all { it.second == cooper })
     }
 
     @Test

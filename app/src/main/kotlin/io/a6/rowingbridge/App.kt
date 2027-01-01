@@ -8,8 +8,11 @@ import io.a6.rowingbridge.rower.withSimulation
 import io.a6.rowingbridge.session.SavedSession
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionStore
+import io.a6.rowingbridge.workout.Benchmarks
 import io.a6.rowingbridge.workout.Coach
 import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.attemptOf
+import io.a6.rowingbridge.workout.learnBenchmarks
 import io.a6.rowingbridge.workout.learnCoach
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,8 @@ class App : Application() {
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val coachState = MutableStateFlow(Coach())
     val coach: StateFlow<Coach> = coachState.asStateFlow()
+    private val benchmarksState = MutableStateFlow(Benchmarks())
+    val benchmarks: StateFlow<Benchmarks> = benchmarksState.asStateFlow()
 
     val bridge by lazy {
         Bridge(
@@ -47,7 +52,10 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        storeScope.launch { updateCoach() }
+        storeScope.launch {
+            updateCoach()
+            updateBenchmarks()
+        }
     }
 
     fun setEffort(
@@ -70,11 +78,14 @@ class App : Application() {
     ) {
         storeScope.launch {
             try {
-                store.save(SavedSession(result, workout = workout))
+                val saved = SavedSession(result, workout = workout)
+                val benchmark = attemptOf(saved) != null
+                store.save(saved)
                 withContext(Dispatchers.Main) {
                     settings.update { it.copy(planning = it.planning.afterWorkoutSaved(workout, result.timeSec)) }
                 }
                 updateCoach()
+                if (benchmark) updateBenchmarks()
             } catch (e: IOException) {
                 Log.w(TAG, "Could not save session", e)
             }
@@ -83,6 +94,10 @@ class App : Application() {
 
     private fun updateCoach() {
         coachState.value = store.read(::learnCoach)
+    }
+
+    private fun updateBenchmarks() {
+        benchmarksState.value = store.readPermanent(::learnBenchmarks)
     }
 
     private companion object {
