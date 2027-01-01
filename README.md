@@ -18,6 +18,10 @@ watch can record the session. Native Android version of [rowing-bridge](https://
   pace boat guide through each interval. Targets adapt to the last sessions, the last workout of each type and how hard it
   felt, and can be changed before starting or, if wanted, adjust while rowing.
 - Two fitness tests, the 12 minute Cooper test and a step test, keep all their results to compare over time.
+- Shows and saves heart rate from a Garmin watch or an ANT+ heart rate strap while rowing.
+
+For heart rate, turn on _Broadcast Heart Rate_ in the watch's indoor rowing activity settings. Any ANT+ heart rate
+strap works too. The app uses the first ANT+ sensor it finds.
 
 ![Live screen](assets/live.png)
 

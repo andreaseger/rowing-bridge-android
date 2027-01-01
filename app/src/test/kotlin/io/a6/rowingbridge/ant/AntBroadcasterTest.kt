@@ -32,10 +32,12 @@ class AntBroadcasterTest {
     }
 
     private val stick = FakeStick()
-    private val broadcaster = AntBroadcaster(stick, AntConfig(networkKey = "0102030405060708")) { EquipmentData() }
+    private val heartRates = mutableListOf<Int>()
+    private val broadcaster =
+        AntBroadcaster(stick, AntConfig(networkKey = "0102030405060708"), { heartRates += it }) { EquipmentData() }
 
     @Test
-    fun `opens a master channel and transmits at 4 Hz`() =
+    fun `opens a master channel then a heart rate channel and transmits at 4 Hz`() =
         runTest {
             var onAir = false
             val job = launch { broadcaster.run { onAir = true } }
@@ -51,8 +53,15 @@ class AntBroadcasterTest {
                     AntMessage.CHANNEL_PERIOD to listOf(0, 0, 0x20),
                     AntMessage.TX_POWER to listOf(0, 3),
                     AntMessage.OPEN_CHANNEL to listOf(0),
+                    AntMessage.ASSIGN_CHANNEL to listOf(1, 0x00, 0),
+                    AntMessage.CHANNEL_ID to listOf(1, 0, 0, 0x78, 0),
+                    AntMessage.CHANNEL_FREQUENCY to listOf(1, 57),
+                    AntMessage.CHANNEL_PERIOD to listOf(1, 0x86, 0x1f),
+                    AntMessage.SEARCH_TIMEOUT to listOf(1, 0),
+                    AntMessage.LOW_PRIORITY_SEARCH_TIMEOUT to listOf(1, 255),
+                    AntMessage.OPEN_CHANNEL to listOf(1),
                 ),
-                stick.sent.take(8),
+                stick.sent.take(15),
             )
             val before = stick.pages.size
             advanceTimeBy(2000)
@@ -77,13 +86,41 @@ class AntBroadcasterTest {
         }
 
     @Test
-    fun `finishes the session and releases the channel`() =
+    fun `reports heart rate and ignores zero and page-like heart rate messages`() =
+        runTest {
+            val job = launch { broadcaster.run {} }
+            advanceTimeBy(501)
+
+            suspend fun hr(vararg data: Int) =
+                stick.incoming.send(AntMessage.encode(AntMessage.BROADCAST_DATA, 1, *data))
+            hr(0, 0, 0, 0, 0, 0, 0, 142)
+            runCurrent()
+            assertEquals(listOf(142), heartRates)
+            hr(0, 0, 0, 0, 0, 0, 0, 0)
+            runCurrent()
+            assertEquals(listOf(142), heartRates)
+            hr(70, 0xff, 0xff, 0xff, 0xff, 3, Pages.CAPABILITIES, 1)
+            runCurrent()
+            assertEquals(listOf(142, 1), heartRates)
+            val before = stick.pages.size
+            advanceTimeBy(1000)
+            assertEquals(4, stick.pages.size - before)
+            job.cancel()
+        }
+
+    @Test
+    fun `finishes the session and releases the channels`() =
         runTest {
             broadcaster.finish()
             assertTrue(stick.pages.all { it.last() shr 4 == EquipmentState.FINISHED.code })
             assertEquals(
-                listOf(AntMessage.CLOSE_CHANNEL, AntMessage.UNASSIGN_CHANNEL),
-                stick.sent.takeLast(2).map { it.first },
+                listOf(
+                    AntMessage.CLOSE_CHANNEL to listOf(1),
+                    AntMessage.UNASSIGN_CHANNEL to listOf(1),
+                    AntMessage.CLOSE_CHANNEL to listOf(0),
+                    AntMessage.UNASSIGN_CHANNEL to listOf(0),
+                ),
+                stick.sent.takeLast(4),
             )
         }
 

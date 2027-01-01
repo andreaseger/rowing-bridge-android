@@ -164,6 +164,8 @@ class SessionStore(
                 .put("steady", result.steady?.let(::encodeSteady) ?: JSONObject.NULL)
                 .put("samples", JSONArray().apply { result.samples.forEach { put(encodeSample(it)) } })
                 .put("effort", session.effort ?: JSONObject.NULL)
+        result.avgHeartRate?.let { json.put("avgHeartRate", it) }
+        result.maxHeartRate?.let { json.put("maxHeartRate", it) }
         session.workout?.let { json.put("workout", encodeWorkout(it)) }
         return json
     }
@@ -198,9 +200,12 @@ class SessionStore(
                                 paceSec = if (sample.isNull(2)) null else sample.getDouble(2),
                                 spm = sample.getDouble(3),
                                 watts = sample.getDouble(4),
+                                heartRate = if (sample.length() > 5 && !sample.isNull(5)) sample.getInt(5) else null,
                             )
                         }
                     },
+                avgHeartRate = json.optionalInt("avgHeartRate"),
+                maxHeartRate = json.optionalInt("maxHeartRate"),
             )
         val effort = if (json.isNull("effort")) null else json.getInt("effort")
         val workout =
@@ -360,13 +365,17 @@ class SessionStore(
             paceSec = json.getDouble("paceSec"),
         )
 
-    private fun encodeSample(sample: Sample) =
-        JSONArray()
-            .put(sample.timeSec)
-            .put(sample.distanceM)
-            .put(sample.paceSec ?: JSONObject.NULL)
-            .put(sample.spm)
-            .put(sample.watts)
+    private fun encodeSample(sample: Sample): JSONArray {
+        val array =
+            JSONArray()
+                .put(sample.timeSec)
+                .put(sample.distanceM)
+                .put(sample.paceSec ?: JSONObject.NULL)
+                .put(sample.spm)
+                .put(sample.watts)
+        sample.heartRate?.let { array.put(it) }
+        return array
+    }
 
     private fun requireEffort(effort: Int?) {
         require(effort == null || effort in 1..10) { "effort must be between 1 and 10" }
@@ -401,3 +410,5 @@ private fun JSONArray.doubleOrZero(index: Int): Double = if (isNull(index)) 0.0 
 
 private fun JSONObject.optionalDouble(key: String): Double? =
     if (isNull(key)) null else getDouble(key).takeIf { it.isFinite() }
+
+private fun JSONObject.optionalInt(key: String): Int? = if (!has(key) || isNull(key)) null else getInt(key)

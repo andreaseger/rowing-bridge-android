@@ -30,6 +30,7 @@ data class Sample(
     val paceSec: Double?,
     val spm: Double,
     val watts: Double,
+    val heartRate: Int? = null,
 )
 
 /** A maximum and when it happened. */
@@ -62,6 +63,8 @@ data class LiveView(
     val avgSpm: Double = 0.0,
     val maxWatts: Double = 0.0,
     val maxSpm: Double = 0.0,
+    val heartRate: Int? = null,
+    val heartRateSeen: Boolean = false,
     val splits: List<Split> = emptyList(),
     val currentSplitPaceSec: Double = 0.0,
     val recentStrokes: List<Stroke> = emptyList(),
@@ -90,4 +93,6 @@ data class SessionResult(
     val maxSpm: Peak?,
     val steady: SteadyStretch?,
     val samples: List<Sample>,
+    val avgHeartRate: Int? = null,
+    val maxHeartRate: Int? = null,
 )

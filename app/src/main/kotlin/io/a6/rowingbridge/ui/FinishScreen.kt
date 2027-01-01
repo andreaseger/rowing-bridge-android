@@ -427,13 +427,16 @@ private fun Details(result: SessionResult) =
         val splits = @Composable { modifier: Modifier -> Panel("Splits", modifier) { SplitsTable(result) } }
         val timeline = @Composable { modifier: Modifier ->
             Panel("Timeline", modifier.height(400.dp)) {
-                Timeline(
-                    result.samples,
-                    mapOf(
+                val averages =
+                    mutableMapOf(
                         Metric.PACE to result.avgPaceSec,
                         Metric.SPM to result.avgSpm,
                         Metric.WATTS to result.avgWatts,
-                    ),
+                    )
+                result.avgHeartRate?.let { averages[Metric.HEART_RATE] = it.toDouble() }
+                Timeline(
+                    result.samples,
+                    averages,
                     splits = result.splits,
                 )
             }
@@ -508,6 +511,10 @@ private fun Totals(result: SessionResult) =
         Total("Rate", formatDecimal(result.avgSpm), palette.rate)
         Total("Watt", formatInt(result.avgWatts), palette.power)
         Total("kcal", formatInt(result.kcal))
+        if (result.avgHeartRate != null) {
+            Total("Avg HR", "${result.avgHeartRate}", palette.alert)
+            result.maxHeartRate?.let { Total("Max HR", "$it", palette.alert) }
+        }
     }
 
 @Composable

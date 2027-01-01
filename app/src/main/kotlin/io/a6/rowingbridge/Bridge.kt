@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -206,7 +208,15 @@ class Bridge(
         picked: FoundRower?,
     ): Nothing =
         coroutineScope {
-            launch(background) { broadcast(session) }
+            val heartRates = Channel<Int>(Channel.CONFLATED)
+            launch(background) { broadcast(session, heartRates) }
+            launch {
+                heartRates.receiveAsFlow().collectLatest { rate ->
+                    session.tracker.heartRate = rate
+                    delay(HEART_RATE_TIMEOUT_MS)
+                    session.tracker.heartRate = null
+                }
+            }
             launch { publishLive(session) }
             try {
                 stream(session, picked ?: find(rower))
@@ -294,6 +304,7 @@ class Bridge(
                                         strokes = tracker.strokes,
                                         watts = tracker.watts,
                                         spm = tracker.spm,
+                                        heartRate = tracker.heartRate,
                                     ),
                                 )
                         }
@@ -334,13 +345,17 @@ class Bridge(
     }
 
     /** Broadcasts whenever a stick is plugged in, until cancelled. */
-    private suspend fun broadcast(session: Session): Nothing =
+    private suspend fun broadcast(
+        session: Session,
+        heartRates: Channel<Int>,
+    ): Nothing =
         stick.collectLatest { state ->
             broadcast.value = Broadcast.OFF
             while (state == StickState.READY) {
                 try {
                     val link = openStick()
-                    val broadcaster = AntBroadcaster(link, settings.value.ant) { session.equipment }
+                    val broadcaster =
+                        AntBroadcaster(link, settings.value.ant, { heartRates.trySend(it) }) { session.equipment }
                     try {
                         broadcaster.run { broadcast.value = Broadcast.ON_AIR }
                     } catch (e: CancellationException) {
@@ -362,6 +377,7 @@ class Bridge(
         const val RETRY_DELAY_MS = 1000L
         const val MAX_ATTEMPTS = 3
         const val FIND_AGAIN_MS = 15_000L
+        const val HEART_RATE_TIMEOUT_MS = 5000L
 
         fun antStatus(
             stick: StickState,

@@ -33,6 +33,7 @@ fun Sample.valueOf(metric: Metric): Double? =
         Metric.PACE -> paceSec
         Metric.SPM -> spm.takeIf { paceSec != null }
         Metric.WATTS -> watts.takeIf { paceSec != null }
+        Metric.HEART_RATE -> heartRate?.toDouble()
     }
 
 /** Values averaged into as many buckets as can be told apart on screen. */
@@ -180,6 +181,7 @@ private fun DrawScope.drawMetric(
             Metric.PACE -> "Pace ⌀ ${formatPace(average)}"
             Metric.SPM -> "Rate ⌀ ${formatDecimal(average)}"
             Metric.WATTS -> "Power ⌀ ${formatInt(average)}"
+            Metric.HEART_RATE -> "Heart ⌀ ${formatInt(average)}"
         }
     label(measurer, name, text.copy(color = color), Offset(6.dp.toPx(), top + height - 6.dp.toPx()), align = 0f)
 
@@ -192,6 +194,7 @@ private fun DrawScope.drawMetric(
             Metric.PACE -> "best ${formatPaceShort(bestValue)}"
             Metric.SPM -> "max ${formatInt(bestValue)}"
             Metric.WATTS -> "peak ${formatInt(bestValue)}"
+            Metric.HEART_RATE -> "max ${formatInt(bestValue)}"
         }
     val onRight = dot.x < chart.right * 0.7f
     label(
@@ -241,4 +244,5 @@ fun Palette.colorOf(metric: Metric): Color =
         Metric.PACE -> pace
         Metric.SPM -> rate
         Metric.WATTS -> power
+        Metric.HEART_RATE -> alert
     }
