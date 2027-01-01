@@ -204,8 +204,12 @@ private fun StatTiles(
     modifier: Modifier,
 ) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     val tile = Modifier.weight(1f).fillMaxHeight()
-    if (view.heartRateSeen) StatTile("Heart", view.heartRate?.toString() ?: "–", tile, "bpm", palette.alert)
-    StatTile("Strokes", "${view.strokes}", tile)
+    // A sixth tile would cut off the titles.
+    if (view.heartRateSeen) {
+        StatTile("Heart", view.heartRate?.toString() ?: "–", tile, "bpm", palette.alert)
+    } else {
+        StatTile("Strokes", "${view.strokes}", tile)
+    }
     StatTile("Avg SPM", formatDecimal(view.avgSpm), tile, color = palette.rate)
     StatTile("Length", formatDecimal(view.strokeLengthM, digits = 2), tile, "m")
     StatTile("Energy", formatInt(view.kcal), tile, "kcal")

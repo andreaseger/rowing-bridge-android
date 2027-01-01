@@ -5,18 +5,26 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.a6.rowingbridge.rower.Telemetry
 import io.a6.rowingbridge.session.LiveView
 import io.a6.rowingbridge.session.SessionTracker
+import io.a6.rowingbridge.ui.FinishScreen
 import io.a6.rowingbridge.ui.GuidedScreen
+import io.a6.rowingbridge.ui.LiveScreen
 import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.workout.Abilities
+import io.a6.rowingbridge.workout.Benchmarks
+import io.a6.rowingbridge.workout.Cue
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.GuideState
 import io.a6.rowingbridge.workout.MaxHeartRate
@@ -35,12 +43,19 @@ import kotlinx.coroutines.isActive
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
-/** Debug-only preview of the guided screen at any moment of a simulated 5,000 m workout. */
+/** Debug-only preview of a [PreviewScreen] at any moment of a simulated 5,000 m workout. */
 class GuidedPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val screen = enumExtra("screen", PreviewScreen.GUIDED)
+        if (screen != PreviewScreen.FINISH) {
+            WindowCompat.getInsetsController(window, window.decorView).run {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         val startAt = intent.getIntExtra("at", 0).coerceAtLeast(0).toDouble()
         val guideBy = enumExtra("by", GuideBy.POWER)
         val guideView = enumExtra("view", GuideView.TRACK)
@@ -72,6 +87,20 @@ class GuidedPreviewActivity : ComponentActivity() {
         setContent {
             RowingBridgeTheme(settings.theme) {
                 val simulation = remember { PreviewSimulation(workout, slow) }
+                if (screen == PreviewScreen.FINISH) {
+                    val finished = remember { simulation.finish() }
+                    Surface {
+                        FinishScreen(
+                            finished,
+                            settings.lapMeters,
+                            settings.guideBy,
+                            Benchmarks(),
+                            onNewSession = {},
+                            onEffort = {},
+                        )
+                    }
+                    return@RowingBridgeTheme
+                }
                 var snapshot by remember { mutableStateOf<Pair<GuideState, LiveView>?>(null) }
                 LaunchedEffect(Unit) {
                     snapshot = simulation.runTo(startAt)
@@ -81,6 +110,10 @@ class GuidedPreviewActivity : ComponentActivity() {
                     }
                 }
                 snapshot?.let { (state, view) ->
+                    if (screen == PreviewScreen.LIVE) {
+                        LiveScreen(view, settings, true, AntStatus.ON_AIR, onAllowStick = {}, onStop = {})
+                        return@let
+                    }
                     GuidedScreen(
                         state = state,
                         view = view,
@@ -111,6 +144,8 @@ class GuidedPreviewActivity : ComponentActivity() {
     }
 }
 
+private enum class PreviewScreen { GUIDED, LIVE, FINISH }
+
 private class PreviewSimulation(
     workout: Workout,
     private val slow: Boolean,
@@ -139,6 +174,11 @@ private class PreviewSimulation(
             snapshot = step(PREVIEW_STEP_SEC)
         }
         return snapshot
+    }
+
+    fun finish(): Phase.Finished {
+        while (guide.cue != Cue.DONE && timeSec < MAX_SEC) step(PREVIEW_STEP_SEC)
+        return Phase.Finished(tracker.finish(), recording = null, workout = engine.record())
     }
 
     fun skip(): Pair<GuideState, LiveView> {
@@ -199,6 +239,7 @@ private class PreviewSimulation(
 
     private companion object {
         const val PREVIEW_STEP_SEC = 0.25
+        const val MAX_SEC = 7200.0
         const val HEART_RATE_TAU_SEC = 30.0
     }
 }
