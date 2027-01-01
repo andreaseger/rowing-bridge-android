@@ -190,13 +190,20 @@ private fun TabletPanels(
         Panel("Last 5 min", Modifier.weight(1.6f).fillMaxHeight()) {
             Timeline(
                 view.recentSamples,
-                mapOf(Metric.PACE to view.avgPaceSec, Metric.SPM to view.avgSpm),
+                mapOf(Metric.PACE to view.avgPaceSec, secondCurve(view)),
                 windowSec = SessionTracker.RECENT_SECONDS,
             )
         }
         Panel("Splits", Modifier.weight(1f).fillMaxHeight()) { CompactSplits(view.splits) }
     }
 }
+
+/** Heart rate says more than the stroke rate, which mostly follows the pace and is on the gauge. */
+internal fun secondCurve(view: LiveView): Pair<Metric, Double> =
+    view.avgHeartRate
+        ?.takeIf { view.recentSamples.any { it.heartRate != null } }
+        ?.let { Metric.HEART_RATE to it }
+        ?: (Metric.SPM to view.avgSpm)
 
 @Composable
 private fun StatTiles(
@@ -208,7 +215,8 @@ private fun StatTiles(
     StatTile("Strokes", "${view.strokes}", tile)
     StatTile("Avg SPM", formatDecimal(view.avgSpm), tile, color = palette.rate)
     StatTile("Length", formatDecimal(view.strokeLengthM, digits = 2), tile, "m")
-    StatTile("Energy", formatInt(view.kcal), tile, "kcal")
+    // A sixth tile would cut off the titles.
+    if (!view.heartRateSeen) StatTile("Energy", formatInt(view.kcal), tile, "kcal")
     StatTile("Peak", formatInt(view.maxWatts), tile, "W", palette.power)
 }
 

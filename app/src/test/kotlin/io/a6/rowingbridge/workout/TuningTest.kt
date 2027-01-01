@@ -1,5 +1,8 @@
 package io.a6.rowingbridge.workout
 
+import io.a6.rowingbridge.session.Sample
+import io.a6.rowingbridge.session.SavedSession
+import io.a6.rowingbridge.session.SessionResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +15,8 @@ class TuningTest {
         judgedBy: Measure = Measure.POWER,
         durationSec: Double = 100.0,
         complete: Boolean = true,
+        avgHeartRate: Int? = null,
+        maxHeartRate: Int? = null,
     ) = StepRecord(
         kind = StepKind.WORK,
         target = Target(150.0, 24),
@@ -25,6 +30,8 @@ class TuningTest {
         above = above,
         avgWatts = 150.0,
         avgSpm = 24.0,
+        avgHeartRate = avgHeartRate,
+        maxHeartRate = maxHeartRate,
     )
 
     private fun record(
@@ -180,6 +187,152 @@ class TuningTest {
                 plannedWorkSteps = 3,
             )
         assertEquals(4, tuning(enough, 3).percent)
+    }
+
+    @Test
+    fun `heart rate stands in for the effort only when the work was held`() {
+        fun heart(
+            type: WorkoutType,
+            share: Double,
+            max: Int?,
+            heartRate: Int? = 165,
+        ): Tuning {
+            val step =
+                if (intervals(type)) {
+                    workStep(inChannel = share, above = 0.0, maxHeartRate = heartRate)
+                } else {
+                    workStep(inChannel = share, above = 0.0, avgHeartRate = heartRate)
+                }
+            return tuning(record(type = type, steps = listOf(step)), null, max)
+        }
+        assertEquals(
+            Tuning(4, "You held it and your heart rate stayed low"),
+            heart(WorkoutType.REPEATS_500, 1.0, 200, 150),
+        )
+        assertEquals(
+            Tuning(2, "You held it and your heart rate was fine"),
+            heart(WorkoutType.REPEATS_500, 1.0, 200, 165),
+        )
+        assertEquals(
+            Tuning(0, "You held it"),
+            heart(WorkoutType.REPEATS_500, 1.0, 200, 180),
+        )
+        assertEquals(
+            Tuning(2, "You mostly held it and your heart rate stayed low"),
+            heart(WorkoutType.REPEATS_500, 0.6, 200, 150),
+        )
+        assertEquals(
+            Tuning(0, "You mostly held it"),
+            heart(WorkoutType.REPEATS_500, 0.6, 200, 165),
+        )
+        assertEquals(
+            Tuning(4, "You held it and your heart rate stayed low"),
+            heart(WorkoutType.STEADY, 1.0, 200, 130),
+        )
+        assertEquals(
+            Tuning(2, "You held it and your heart rate was fine"),
+            heart(WorkoutType.STEADY, 1.0, 200, 150),
+        )
+        assertEquals(
+            Tuning(0, "You held it"),
+            heart(WorkoutType.STEADY, 1.0, 200, 160),
+        )
+        assertEquals(Tuning(0, "You held it"), heart(WorkoutType.STEADY, 1.0, 200, null))
+        assertEquals(Tuning(-2, "It was hard to hold"), heart(WorkoutType.STEADY, 0.4, 200, 100))
+    }
+
+    @Test
+    fun `heart rate share is weighted and skips steps without it`() {
+        val steady =
+            record(
+                steps =
+                    listOf(
+                        workStep(inChannel = 1.0, durationSec = 10.0, avgHeartRate = 120),
+                        workStep(inChannel = 1.0, durationSec = 90.0, avgHeartRate = 160),
+                    ),
+            )
+        assertEquals(2, tuning(steady, null, 200).percent)
+        val partial =
+            record(
+                steps =
+                    listOf(
+                        workStep(inChannel = 1.0, avgHeartRate = 100),
+                        workStep(inChannel = 1.0, avgHeartRate = null),
+                    ),
+            )
+        assertEquals(4, tuning(partial, null, 200).percent)
+        val intervals =
+            record(
+                type = WorkoutType.REPEATS_500,
+                steps =
+                    listOf(
+                        workStep(inChannel = 1.0, complete = true, maxHeartRate = 150),
+                        workStep(inChannel = 1.0, complete = false, maxHeartRate = 190),
+                        workStep(inChannel = 1.0, complete = true, maxHeartRate = 150),
+                    ),
+                plannedWorkSteps = 2,
+            )
+        assertEquals(Tuning(4, "You held it and your heart rate stayed low"), tuning(intervals, null, 200))
+    }
+
+    @Test
+    fun `the given effort always wins over heart rate`() {
+        val steady =
+            record(
+                steps = listOf(workStep(inChannel = 1.0, avgHeartRate = 100)),
+            )
+        assertEquals(
+            Tuning(0, "You held it, but it was very hard"),
+            tuning(steady, 8, 200),
+        )
+        assertEquals(
+            Tuning(2, "You held it and it felt right"),
+            tuning(steady, 5, 200),
+        )
+        assertEquals(
+            Tuning(4, "You held it and it felt easy"),
+            tuning(steady, 2, 200),
+        )
+    }
+
+    @Test
+    fun `plan and finish agree once the session is saved`() {
+        val record =
+            record(
+                type = WorkoutType.REPEATS_500,
+                steps = listOf(workStep(inChannel = 1.0, complete = true, maxHeartRate = 130)),
+            )
+        val result =
+            SessionResult(
+                startedAtMs = 10L,
+                endedAtMs = 110L,
+                timeSec = 100.0,
+                distanceM = 500.0,
+                strokes = 40,
+                kcal = 20.0,
+                avgPaceSec = 100.0,
+                avgSpm = 24.0,
+                avgWatts = 150.0,
+                spmDeviation = 0.0,
+                splits = emptyList(),
+                fastestSplit = null,
+                slowestSplit = null,
+                maxWatts = null,
+                maxSpm = null,
+                steady = null,
+                samples = (0..4).map { Sample(it.toDouble(), it * 5.0, 100.0, 24.0, 150.0, 158) },
+            )
+        val saved = listOf(SavedSession(result, workout = record))
+        val coach = learnCoach(saved.asSequence())
+        val benchmarks = learnBenchmarks(saved.asSequence())
+        val known = maxHeartRate(coach, benchmarks)!!.bpm
+        val finishMax = listOfNotNull(known, sustainedMaxHeartRate(result.samples)).max()
+        val finish = tuning(record, null, finishMax)
+
+        val suggestion = coach.suggest(WorkoutType.REPEATS_500, 150)
+
+        assertEquals(suggestion.tuning, finish)
+        assertEquals(Tuning(2, "You held it and your heart rate was fine"), finish)
     }
 
     @Test

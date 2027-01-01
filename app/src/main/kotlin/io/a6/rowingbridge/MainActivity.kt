@@ -25,6 +25,7 @@ import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.ui.SetupScreen
 import io.a6.rowingbridge.ui.palette
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.maxHeartRate
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity() {
                         settings.lapMeters,
                         settings.guideBy,
                         benchmarks,
+                        knownMaxHeartRate = maxHeartRate(coach, benchmarks)?.bpm,
                         onNewSession = bridge::newSession,
                         onEffort = { effort -> app.setEffort(current.result.startedAtMs, effort) },
                     )

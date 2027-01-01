@@ -9,6 +9,7 @@ data class Attempt(
     val type: WorkoutType,
     val value: Double,
     val detail: AttemptDetail,
+    val maxHeartRate: Int? = null,
 )
 
 sealed interface AttemptDetail {
@@ -48,7 +49,7 @@ fun learnBenchmarks(sessions: Sequence<SavedSession>): Benchmarks {
         if (workout.type == WorkoutType.STEP_TEST && stepWatts == null) {
             stepWatts = plannedWattsOf(workout).takeIf { it.isNotEmpty() }
         }
-        val attempt = attemptOf(workout, session.result.startedAtMs) ?: continue
+        val attempt = attemptOf(session) ?: continue
         when (workout.type) {
             WorkoutType.COOPER -> {
                 cooper += attempt
@@ -64,7 +65,10 @@ fun learnBenchmarks(sessions: Sequence<SavedSession>): Benchmarks {
     return Benchmarks(cooper, stepTest, stepWatts)
 }
 
-fun attemptOf(session: SavedSession): Attempt? = session.workout?.let { attemptOf(it, session.result.startedAtMs) }
+fun attemptOf(session: SavedSession): Attempt? =
+    session.workout
+        ?.let { attemptOf(it, session.result.startedAtMs) }
+        ?.copy(maxHeartRate = sustainedMaxHeartRate(session.result.samples))
 
 fun attemptOf(
     record: WorkoutRecord,

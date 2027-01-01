@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import io.a6.rowingbridge.workout.maxHeartRate as knownMaxHeartRate
 
 class App : Application() {
     val settings by lazy { SettingsStore(getSharedPreferences("settings", MODE_PRIVATE)) }
@@ -47,6 +48,7 @@ class App : Application() {
             openStick = usb::open,
             keepAlive = { BridgeService.setRunning(this, it) },
             saveSession = ::saveSession,
+            maxHeartRate = { knownMaxHeartRate(coach.value, benchmarks.value) },
         )
     }
 

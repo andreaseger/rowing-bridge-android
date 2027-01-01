@@ -56,6 +56,7 @@ internal fun testState(
     distanceM: Double = 0.0,
     canSkip: Boolean = false,
     adjustedPercent: Int = 0,
+    recoverTo: Int? = null,
 ) = GuideState(
     stepIndex = stepIndex,
     step = workout.steps[stepIndex],
@@ -81,4 +82,5 @@ internal fun testState(
     workout = workout,
     canSkip = canSkip,
     adjustedPercent = adjustedPercent,
+    recoverTo = recoverTo,
 )

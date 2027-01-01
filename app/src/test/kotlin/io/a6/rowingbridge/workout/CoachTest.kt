@@ -13,6 +13,7 @@ class CoachTest {
         watts: Double = 150.0,
         workout: WorkoutRecord? = null,
         effort: Int? = null,
+        heartRate: Int? = null,
     ) = SavedSession(
         result =
             SessionResult(
@@ -32,7 +33,7 @@ class CoachTest {
                 maxWatts = null,
                 maxSpm = null,
                 steady = null,
-                samples = (0..4).map { Sample(it.toDouble(), it * 4.0, 125.0, 22.0, watts) },
+                samples = (0..4).map { Sample(it.toDouble(), it * 4.0, 125.0, 22.0, watts, heartRate) },
             ),
         effort = effort,
         workout = workout,
@@ -204,6 +205,33 @@ class CoachTest {
         assertNull(coach.last[WorkoutType.STEP_TEST])
         assertNull(coach.profile.steadyWatts)
         assertEquals(0, coach.profile.sessions)
+    }
+
+    @Test
+    fun `learned maximum heart rate includes benchmarks and ignores spikes`() {
+        val spike =
+            session(startedAtMs = 1, heartRate = 160).let { saved ->
+                saved.copy(
+                    result =
+                        saved.result.copy(
+                            samples =
+                                saved.result.samples.mapIndexed { index, sample ->
+                                    if (index == 2) sample.copy(heartRate = 220) else sample
+                                },
+                        ),
+                )
+            }
+        val sessions =
+            listOf(
+                session(startedAtMs = 3, workout = record(type = WorkoutType.COOPER), heartRate = 155),
+                spike,
+                session(startedAtMs = 2, heartRate = 170),
+            )
+
+        val coach = learnCoach(sessions.asSequence())
+
+        assertEquals(170, coach.maxHeartRate)
+        assertNull(learnCoach(listOf(session(startedAtMs = 1)).asSequence()).maxHeartRate)
     }
 
     @Test

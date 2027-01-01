@@ -162,6 +162,19 @@ class BenchmarksTest {
     }
 
     @Test
+    fun `attempt keeps the highest heart rate that was held, not a single wrong one`() {
+        val test = session(200L, record(WorkoutType.STEP_TEST, listOf(stepRecord(StepKind.WORK, watts = 100.0))))
+        val rates = List(10) { 150 + it } + 220 + List(5) { 170 }
+        val samples =
+            rates.mapIndexed { index, rate -> Sample(index.toDouble(), index * 4.0, 125.0, 20.0, 100.0, rate) }
+        val measured = test.copy(result = test.result.copy(samples = samples))
+
+        assertEquals(170, attemptOf(measured)!!.maxHeartRate)
+        assertEquals(170, learnBenchmarks(sequenceOf(measured)).stepTest.single().maxHeartRate)
+        assertNull(attemptOf(test)!!.maxHeartRate)
+    }
+
+    @Test
     fun `learn benchmarks keeps newest first and the newest step test targets`() {
         val newestStep =
             record(
