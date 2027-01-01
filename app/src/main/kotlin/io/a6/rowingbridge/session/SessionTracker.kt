@@ -140,6 +140,7 @@ class SessionTracker {
             maxSpm = maxSpm?.value ?: 0.0,
             heartRate = heartRate,
             heartRateSeen = heartRateSeen,
+            avgHeartRate = samples.mapNotNull { it.heartRate?.toDouble() }.averageOrNull(),
             splits = splits.toList(),
             currentSplitPaceSec =
                 if (splitMeters >= 10) (elapsedSec - splitStartSec) / splitMeters * SPLIT_METERS else 0.0,
