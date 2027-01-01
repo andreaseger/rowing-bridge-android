@@ -27,8 +27,8 @@ class GuideTextTest {
     fun `targets follow the guide setting and rate judged steps lead with rate`() {
         assertEquals(TargetTexts("150 W", "2:13", "26 spm"), targetTexts(work, GuideBy.POWER))
         assertEquals(TargetTexts("2:13", "150 W", "26 spm"), targetTexts(work, GuideBy.PACE))
-        assertEquals(TargetTexts("22 spm", "150 W", "22 spm"), targetTexts(rateWork, GuideBy.POWER))
-        assertEquals(TargetTexts("22 spm", "2:13", "22 spm"), targetTexts(rateWork, GuideBy.PACE))
+        assertEquals(TargetTexts("22 spm", "150 W", null), targetTexts(rateWork, GuideBy.POWER))
+        assertEquals(TargetTexts("22 spm", "2:13", null), targetTexts(rateWork, GuideBy.PACE))
     }
 
     @Test
@@ -175,5 +175,12 @@ class GuideTextTest {
         assertEquals(Zone.IN, rateBandZone(22.6, 24))
         assertEquals(Zone.IN, rateBandZone(25.4, 24))
         assertEquals(Zone.HIGH, rateBandZone(25.6, 24))
+    }
+
+    @Test
+    fun `a single work step is the main part instead of interval 1 of 1`() {
+        val state = testState(testWorkout(warmUp, work), stepIndex = 1)
+        assertEquals("Main part", stepName(state))
+        assertEquals("Main part is next", nextIntervalName(state))
     }
 }

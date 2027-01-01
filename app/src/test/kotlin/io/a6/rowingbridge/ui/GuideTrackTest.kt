@@ -72,6 +72,7 @@ class GuideTrackTest {
                         StepProgress(),
                     ),
                 secondsToNext = 20.0,
+                secondsToGoal = 80.0,
                 timeSec = 50.0,
             )
         val steps = trackSteps(state, 50.0)

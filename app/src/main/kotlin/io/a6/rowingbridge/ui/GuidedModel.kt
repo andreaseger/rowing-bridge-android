@@ -41,19 +41,23 @@ data class HeadContent(
 data class TargetTexts(
     val big: String,
     val small: String?,
-    val rate: String,
+    /** Missing when the rate already is the big text. */
+    val rate: String?,
 )
+
+private const val MAIN_PART = "Main part"
 
 fun stepName(state: GuideState): String =
     when (state.step.kind) {
         StepKind.WARM_UP -> "Warm-up"
-        StepKind.WORK -> "Interval ${state.interval} of ${state.intervals}"
+        StepKind.WORK -> if (state.intervals == 1) MAIN_PART else "Interval ${state.interval} of ${state.intervals}"
         StepKind.STEADY -> "Steady"
         StepKind.EASY -> "Easy rowing"
         StepKind.COOLDOWN -> "Cooldown"
     }
 
 fun nextIntervalName(state: GuideState): String {
+    if (state.intervals == 1) return "$MAIN_PART is next"
     val next =
         state.workout.steps
             .take(state.stepIndex + 1)
@@ -95,7 +99,7 @@ fun targetTexts(
         )
     val rate = "${step.target.spm} spm"
     return if (step.judgedBy == Measure.RATE) {
-        TargetTexts(big = rate, small = measured, rate = rate)
+        TargetTexts(big = rate, small = measured, rate = null)
     } else {
         TargetTexts(big = measured, small = other, rate = rate)
     }
@@ -343,7 +347,12 @@ fun trackSteps(
 
             else -> {
                 start = cursor
-                end = start + estimateDuration(step, start, workout.goal)
+                end =
+                    if (index == workout.steps.lastIndex) {
+                        state.timeSec + state.secondsToGoal
+                    } else {
+                        start + estimateDuration(step)
+                    }
             }
         }
         val safeEnd = max(end, start)
@@ -353,11 +362,7 @@ fun trackSteps(
     return steps
 }
 
-private fun estimateDuration(
-    step: Step,
-    startSec: Double,
-    goal: Goal,
-): Double =
+private fun estimateDuration(step: Step): Double =
     when (val end = step.end) {
         is StepEnd.Distance -> {
             val speed = speedForWatts(step.target.watts)
@@ -369,10 +374,7 @@ private fun estimateDuration(
         }
 
         is StepEnd.Goal -> {
-            when (goal) {
-                is Goal.Time -> max(end.minSeconds, goal.seconds - startSec)
-                is Goal.Distance -> end.minSeconds
-            }
+            end.minSeconds
         }
     }
 
@@ -461,7 +463,7 @@ fun stripBarLabel(
         val score = state.steps.getOrNull(bar.index)?.score ?: return null
         return "${(score * 100).roundToInt()}%"
     }
-    return workIntervalNumber(state.workout, bar.index).toString()
+    return if (state.intervals == 1) null else workIntervalNumber(state.workout, bar.index).toString()
 }
 
 fun stripBarFilled(

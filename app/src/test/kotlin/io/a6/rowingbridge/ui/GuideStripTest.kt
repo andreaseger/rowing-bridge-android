@@ -33,7 +33,7 @@ class GuideStripTest {
         steps = steps,
         progress = progress,
         secondsToNext = 20.0,
-        secondsToGoal = 300.0,
+        secondsToGoal = 80.0,
         timeSec = 50.0,
         finished = finished,
         score = score,
@@ -97,7 +97,8 @@ class GuideStripTest {
         val state = runningState(stepIndex = 1, steps = steps)
         val bars = stripLayout(state).bars
         assertNull(stripBarLabel(state, bars[0]))
-        assertEquals("1", stripBarLabel(state, bars[1]))
+        assertNull(stripBarLabel(state, bars[1]))
+        assertEquals("1", stripBarLabel(state.copy(intervals = 2), bars[1]))
         val finishedWork =
             testState(
                 testWorkout(warmUp, work, coolDown),
@@ -112,7 +113,7 @@ class GuideStripTest {
 
     @Test
     fun `strip captions`() {
-        assertEquals("about 5 min to go", stripLeftText(runningState()))
+        assertEquals("about 2 min to go", stripLeftText(runningState()))
         assertEquals("about 60 min to go", stripLeftText(runningState().copy(secondsToGoal = 3599.0)))
         assertEquals("92% in the channel", stripRightText(runningState()))
         assertNull(stripRightText(runningState().copy(score = null)))

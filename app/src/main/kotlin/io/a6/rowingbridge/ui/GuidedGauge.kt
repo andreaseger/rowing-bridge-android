@@ -60,8 +60,7 @@ fun GuidedGauge(
         when {
             countdown != null -> palette.pace
             finished -> palette.distance
-            state.step.kind == StepKind.WORK -> palette.power
-            else -> palette.accent
+            else -> stepColor(state.step, palette)
         }
     val ringColor =
         when {
@@ -77,19 +76,19 @@ fun GuidedGauge(
             }
 
             rateJudged -> {
-                zoneColor(state.zone, palette)
+                zoneColor(state.zone, state.step, palette)
             }
 
             else -> {
                 val zone = rateBandZone(view.spm, state.step.target.spm)
-                if (zone == Zone.NONE) palette.ink else zoneColor(zone, palette)
+                if (zone == Zone.NONE) palette.ink else zoneColor(zone, state.step, palette)
             }
         }
     val powerColor =
         when {
             finished || countdown != null || rateJudged -> palette.ink
             state.zone == Zone.NONE -> palette.ink
-            else -> zoneColor(state.zone, palette)
+            else -> zoneColor(state.zone, state.step, palette)
         }
     val description = gaugeDescription(state, view, guideBy)
 
@@ -210,12 +209,19 @@ fun GuidedGauge(
     }
 }
 
+/** Green for intervals, teal for everything that is meant to be easy. */
+internal fun stepColor(
+    step: Step,
+    palette: Palette,
+): Color = if (step.kind == StepKind.WORK) palette.power else palette.accent
+
 private fun zoneColor(
     zone: Zone,
+    step: Step,
     palette: Palette,
 ): Color =
     when (zone) {
-        Zone.IN -> palette.power
+        Zone.IN -> stepColor(step, palette)
         Zone.LOW -> palette.rate
         Zone.HIGH -> palette.alert
         Zone.NONE -> palette.ink

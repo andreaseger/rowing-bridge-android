@@ -179,7 +179,7 @@ private fun DrawScope.drawTrack(
         val band = trackBand(trackStep.step, axis)
         val yHigh = trackY(band.endInclusive, axis)
         val yLow = trackY(band.start, axis)
-        val color = if (trackStep.step.kind == StepKind.WORK) palette.power else palette.accent
+        val color = stepColor(trackStep.step, palette)
         drawRoundRect(
             color.copy(alpha = 0.26f),
             Offset(x0, yHigh * sy),
@@ -236,10 +236,12 @@ private fun DrawScope.drawTrack(
     points.forEachIndexed { index, point ->
         val stroke = strokes[index]
         val last = index == strokes.lastIndex
+        // The newest stroke isn't scored yet, so it shows how the last few went.
+        val zone = if (last && stroke.zone == Zone.NONE && !state.finished) state.zone else stroke.zone
         val color =
-            when (stroke.zone) {
+            when (zone) {
                 Zone.NONE -> palette.muted
-                Zone.IN -> palette.power
+                Zone.IN -> stepColor(state.workout.steps[stroke.stepIndex], palette)
                 Zone.LOW -> palette.rate
                 Zone.HIGH -> palette.alert
             }

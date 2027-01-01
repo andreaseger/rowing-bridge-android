@@ -195,14 +195,18 @@ fun GuidedStrip(
                 val corner = CornerRadius(4f * u)
                 drawRoundRect(palette.track, Offset(x, top), Size(width, height), corner)
                 if (bar.fill > 0f) {
-                    val fillColor = if (bar.step.kind == StepKind.WORK) palette.power else palette.accent
+                    val fillColor = stepColor(bar.step, palette)
                     clipRect(x, top, x + width * bar.fill, top + height) {
                         drawRoundRect(fillColor, Offset(x, top), Size(width, height), corner)
                     }
                 }
                 val text = stripBarLabel(state, bar) ?: continue
-                val textColor = if (stripBarFilled(state, bar)) palette.onAccent else palette.ink
-                val textStyle = NumberStyle.copy(fontSize = (26f * u).toSp(), color = textColor)
+                val filled = stripBarFilled(state, bar)
+                val textStyle =
+                    NumberStyle.copy(
+                        fontSize = ((if (filled) 19f else 26f) * u).toSp(),
+                        color = if (filled) palette.onAccent else palette.ink,
+                    )
                 val textWidth =
                     measurer
                         .measure(
@@ -213,7 +217,7 @@ fun GuidedStrip(
                             constraints = Constraints(),
                         ).size.width
                         .toFloat()
-                if (fitsBar(width, textWidth, 4f * u)) {
+                if (fitsBar(width, textWidth, 1f * u)) {
                     label(measurer, text, textStyle, Offset(x + width / 2f, (baseline - 32f) * sy), align = 0.5f)
                 }
             }
