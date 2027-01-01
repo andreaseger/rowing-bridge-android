@@ -81,5 +81,6 @@ dependencies {
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.coroutines.test)
 }

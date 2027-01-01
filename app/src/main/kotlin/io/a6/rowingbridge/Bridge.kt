@@ -79,6 +79,7 @@ class Bridge(
     private val openStick: () -> AntLink,
     /** Keeps the process running while there is a session. */
     private val keepAlive: (Boolean) -> Unit,
+    private val saveSession: (SessionResult) -> Unit,
     private val background: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private enum class Broadcast { OFF, ON_AIR, FAILED }
@@ -150,7 +151,9 @@ class Bridge(
         this.session = null
         phaseState.value =
             if (phase.value is Phase.Live) {
-                Phase.Finished(session.tracker.finish(), session.recorder?.finish(session.source))
+                val result = session.tracker.finish()
+                saveSession(result)
+                Phase.Finished(result, session.recorder?.finish(session.source))
             } else {
                 Phase.Setup()
             }

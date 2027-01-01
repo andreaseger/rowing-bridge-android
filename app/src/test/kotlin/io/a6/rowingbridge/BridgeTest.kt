@@ -7,6 +7,7 @@ import io.a6.rowingbridge.ant.StickState
 import io.a6.rowingbridge.rower.FoundRower
 import io.a6.rowingbridge.rower.RowerLink
 import io.a6.rowingbridge.rower.SmartRow
+import io.a6.rowingbridge.session.SessionResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -82,6 +83,7 @@ class BridgeTest {
 
     private val rowers = mutableListOf<FakeRower>()
     private val sticks = mutableListOf<FakeStick>()
+    private val saved = mutableListOf<SessionResult>()
     private val stickState = MutableStateFlow(StickState.READY)
     private val settings = MutableStateFlow(Settings(rower = KnownRower("address", "SmartRow 1")))
     private var connectError: IOException? = null
@@ -103,6 +105,7 @@ class BridgeTest {
             stick = stickState,
             openStick = { FakeStick().also(sticks::add) },
             keepAlive = { keptAlive = it },
+            saveSession = { saved += it },
             background = StandardTestDispatcher(testScheduler),
         )
 
@@ -164,6 +167,39 @@ class BridgeTest {
                     .last()
                     .last() shr 4,
             )
+        }
+
+    @Test
+    fun `hands a finished session over for saving`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(1001)
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(100, 10)
+            advanceTimeBy(1000)
+
+            bridge.stop()
+
+            val finished = bridge.phase.value as Phase.Finished
+            assertEquals(listOf(finished.result), saved)
+            assertEquals(100.0, saved.single().distanceM, 0.0)
+        }
+
+    @Test
+    fun `does not save a session stopped while connecting`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(500)
+            assertEquals(Phase.Connecting("SmartRow 1"), bridge.phase.value)
+
+            bridge.stop()
+            advanceTimeBy(1000)
+
+            assertEquals(Phase.Setup(), bridge.phase.value)
+            assertTrue(saved.isEmpty())
         }
 
     @Test

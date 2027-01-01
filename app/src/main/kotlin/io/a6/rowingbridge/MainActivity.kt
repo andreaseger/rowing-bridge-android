@@ -81,7 +81,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 is Phase.Finished -> {
-                    FinishScreen(current, settings.lapMeters, onNewSession = bridge::newSession)
+                    FinishScreen(
+                        current,
+                        settings.lapMeters,
+                        onNewSession = bridge::newSession,
+                        onEffort = { effort -> app.setEffort(current.result.startedAtMs, effort) },
+                    )
                 }
             }
         }
