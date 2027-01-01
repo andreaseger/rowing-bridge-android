@@ -28,8 +28,9 @@ class WorkoutEngineTest {
 
     private class Driver(
         workout: Workout,
+        adjust: Boolean = false,
     ) {
-        val engine = WorkoutEngine(workout)
+        val engine = WorkoutEngine(workout, adjust)
         var strokes = 0
             private set
 
@@ -628,6 +629,250 @@ class WorkoutEngineTest {
         assertNull(state.nudge)
     }
 
+    private fun rowWithin(
+        driver: Driver,
+        from: Double,
+        to: Double,
+        watts: Double,
+        spm: Double = 24.0,
+    ) {
+        var time = from + 10.0
+        while (time <= to - 2.0) {
+            driver.stroke(time, watts, spm)
+            time += 2.0
+        }
+    }
+
+    @Test
+    fun `skip jumps to the first cooldown and leaves skipped steps empty`() {
+        val workout =
+            Workout(
+                WorkoutType.STEP_TEST,
+                Goal.Time(180),
+                listOf(
+                    step(StepKind.WARM_UP, StepEnd.Time(30.0)),
+                    step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                    step(StepKind.WORK, StepEnd.Time(60.0), watts = 220.0),
+                    step(StepKind.COOLDOWN, StepEnd.Time(30.0), watts = 100.0),
+                    step(StepKind.COOLDOWN, StepEnd.Time(30.0), watts = 80.0),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        var state = driver.tick(40.0)
+        assertEquals(1, state.stepIndex)
+        assertTrue(state.canSkip)
+        state = driver.tick(50.0)
+        val skipped = driver.engine.skipToCooldown()
+        assertNotNull(skipped)
+        state = skipped!!
+        assertEquals(3, state.stepIndex)
+        assertEquals(StepKind.COOLDOWN, state.step.kind)
+        assertFalse(state.canSkip)
+        assertEquals(50.0, state.steps[1].endSec!!, 1e-9)
+        assertNull(state.steps[2].startSec)
+        assertNull(state.steps[2].endSec)
+        assertEquals(50.0, state.steps[3].startSec!!, 1e-9)
+        assertEquals(60.0, state.secondsToGoal, 1e-9)
+        assertEquals(0.0, state.progress, 1e-9)
+        assertNull(state.countdown)
+        assertNull(state.steps[2].score)
+        val record = driver.engine.record()
+        assertEquals(listOf(true, false, false), record.steps.map { it.complete })
+        assertEquals(50.0, record.steps[1].endSec, 1e-9)
+
+        val again = driver.engine.skipToCooldown()
+        assertNull(again)
+        state = driver.tick(150.0)
+        assertTrue(state.finished)
+        assertNull(state.steps[2].endSec)
+    }
+
+    @Test
+    fun `step test ends a low step after fifteen seconds on its own`() {
+        val workout =
+            Workout(
+                WorkoutType.STEP_TEST,
+                Goal.Time(240),
+                listOf(
+                    step(StepKind.WARM_UP, StepEnd.Time(30.0)),
+                    step(StepKind.WORK, StepEnd.Time(120.0), watts = 200.0),
+                    step(StepKind.WORK, StepEnd.Time(120.0), watts = 220.0),
+                    step(StepKind.COOLDOWN, StepEnd.Time(60.0), watts = 100.0),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        driver.tick(30.0)
+        driver.stroke(40.0, 100.0, 24.0)
+        driver.stroke(42.0, 100.0, 24.0)
+        var state = driver.stroke(44.0, 100.0, 24.0)
+        assertEquals(1, state.stepIndex)
+        assertEquals(Zone.LOW, state.zone)
+        state = driver.tick(56.9)
+        assertEquals(1, state.stepIndex)
+        state = driver.tick(57.0)
+        assertEquals(3, state.stepIndex)
+        assertEquals(StepKind.COOLDOWN, state.step.kind)
+        assertNull(state.steps[2].startSec)
+        assertNull(state.steps[2].endSec)
+        assertNull(state.nudge)
+        assertTrue(state.secondsToGoal <= 60.0)
+    }
+
+    @Test
+    fun `nudges are off in the step test but stay in the cooper test`() {
+        fun lowNudge(type: WorkoutType): Nudge? {
+            val workout =
+                Workout(
+                    type,
+                    Goal.Time(300),
+                    listOf(
+                        step(StepKind.WORK, StepEnd.Time(120.0), watts = 200.0),
+                        step(StepKind.COOLDOWN, StepEnd.Time(60.0)),
+                    ),
+                    Abilities(150.0, 220.0),
+                )
+            val driver = Driver(workout)
+            driver.begin()
+            driver.stroke(9.0, 200.0, 24.0)
+            driver.stroke(10.0, 200.0, 24.0)
+            driver.stroke(11.0, 200.0, 24.0)
+            driver.stroke(12.0, 200.0, 24.0)
+            driver.stroke(13.0, 200.0, 24.0)
+            driver.stroke(14.0, 100.0, 24.0)
+            driver.stroke(15.0, 100.0, 24.0)
+            val state = driver.tick(15.0)
+            assertEquals(Zone.LOW, state.zone)
+            return state.nudge
+        }
+        assertNull(lowNudge(WorkoutType.STEP_TEST))
+        assertNotNull(lowNudge(WorkoutType.COOPER))
+    }
+
+    @Test
+    fun `adjusting lowers remaining power work after a low step`() {
+        val workout =
+            workout(
+                Goal.Time(400),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.COOLDOWN, StepEnd.Time(60.0)),
+            )
+        val driver = Driver(workout, adjust = true)
+        driver.begin()
+        rowWithin(driver, 0.0, 60.0, 100.0)
+        var state = driver.tick(60.0)
+        assertEquals(1, state.stepIndex)
+        assertEquals(-3, state.adjustedPercent)
+        assertEquals(194.0, state.step.target.watts, 1e-9)
+        assertEquals(194.0, state.next!!.target.watts, 1e-9)
+        assertEquals(
+            194.0,
+            state.workout.steps[1]
+                .target.watts,
+            1e-9,
+        )
+
+        rowWithin(driver, 60.0, 120.0, 100.0)
+        state = driver.tick(120.0)
+        assertEquals(-6, state.adjustedPercent)
+        assertEquals(188.0, state.step.target.watts, 1e-9)
+        val record = driver.engine.record()
+        assertEquals(0.94 * 220.0, record.abilities.intervalWatts, 1e-9)
+        assertEquals(150.0, record.abilities.steadyWatts, 1e-9)
+    }
+
+    @Test
+    fun `adjusting raises remaining power work after a high step`() {
+        val workout =
+            workout(
+                Goal.Time(300),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.COOLDOWN, StepEnd.Time(60.0)),
+            )
+        val driver = Driver(workout, adjust = true)
+        driver.begin()
+        rowWithin(driver, 0.0, 60.0, 250.0)
+        val state = driver.tick(60.0)
+        assertEquals(1, state.stepIndex)
+        assertEquals(3, state.adjustedPercent)
+        assertEquals(206.0, state.step.target.watts, 1e-9)
+    }
+
+    @Test
+    fun `adjusting is capped at nine percent`() {
+        val steps =
+            (0 until 5).map {
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0)
+            }
+        val workout = workout(Goal.Time(400), *steps.toTypedArray())
+        val driver = Driver(workout, adjust = true)
+        driver.begin()
+        var state = driver.begin()
+        for (index in 0 until 4) {
+            val from = index * 60.0
+            rowWithin(driver, from, from + 60.0, 100.0)
+            state = driver.tick(from + 60.0)
+        }
+        assertEquals(-9, state.adjustedPercent)
+        assertEquals(182.0, state.step.target.watts, 1e-9)
+    }
+
+    @Test
+    fun `adjusting is off by default`() {
+        val workout =
+            workout(
+                Goal.Time(200),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        rowWithin(driver, 0.0, 60.0, 100.0)
+        val state = driver.tick(60.0)
+        assertEquals(0, state.adjustedPercent)
+        assertEquals(200.0, state.step.target.watts, 1e-9)
+    }
+
+    @Test
+    fun `adjusting skips rate judged and benchmark steps`() {
+        val rate =
+            workout(
+                Goal.Time(200),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0, spm = 24, judgedBy = Measure.RATE),
+                step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0, spm = 24, judgedBy = Measure.RATE),
+            )
+        val rateDriver = Driver(rate, adjust = true)
+        rateDriver.begin()
+        rowWithin(rateDriver, 0.0, 60.0, 200.0, spm = 20.0)
+        var state = rateDriver.tick(60.0)
+        assertEquals(0, state.adjustedPercent)
+        assertEquals(200.0, state.step.target.watts, 1e-9)
+
+        val benchmark =
+            Workout(
+                WorkoutType.COOPER,
+                Goal.Time(180),
+                listOf(
+                    step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                    step(StepKind.WORK, StepEnd.Time(60.0), watts = 200.0),
+                    step(StepKind.COOLDOWN, StepEnd.Time(60.0)),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val benchmarkDriver = Driver(benchmark, adjust = true)
+        benchmarkDriver.begin()
+        rowWithin(benchmarkDriver, 0.0, 60.0, 100.0)
+        state = benchmarkDriver.tick(60.0)
+        assertEquals(0, state.adjustedPercent)
+        assertEquals(200.0, state.step.target.watts, 1e-9)
+    }
+
     @Test
     fun `real recording runs through tracker and engine`() {
         val workout = plan(WorkoutType.STEADY, Goal.Distance(2_500), Abilities(105.0, 180.0))
@@ -756,7 +1001,7 @@ class WorkoutEngineTest {
 
     @Test
     fun `example plans are deterministic`() {
-        for (type in WorkoutType.entries) {
+        for (type in WorkoutType.entries.filterNot { it.benchmark }) {
             for (goal in listOf(Goal.Distance(5_000), Goal.Time(30 * 60))) {
                 val a = plan(type, goal, Abilities(150.0, 220.0))
                 val b = plan(type, goal, Abilities(150.0, 220.0))

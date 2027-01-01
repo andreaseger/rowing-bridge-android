@@ -3,6 +3,7 @@ package io.a6.rowingbridge.ui
 import io.a6.rowingbridge.GuideBy
 import io.a6.rowingbridge.Zone
 import io.a6.rowingbridge.session.LiveView
+import io.a6.rowingbridge.workout.Abilities
 import io.a6.rowingbridge.workout.Cue
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.GuidedStroke
@@ -13,6 +14,9 @@ import io.a6.rowingbridge.workout.Remaining
 import io.a6.rowingbridge.workout.StepEnd
 import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.StepProgress
+import io.a6.rowingbridge.workout.cooperTest
+import io.a6.rowingbridge.workout.stepTest
+import io.a6.rowingbridge.workout.stepTestWatts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -182,5 +186,33 @@ class GuideTextTest {
         val state = testState(testWorkout(warmUp, work), stepIndex = 1)
         assertEquals("Main part", stepName(state))
         assertEquals("Main part is next", nextIntervalName(state))
+    }
+
+    @Test
+    fun `benchmark steps get their own names and countdowns`() {
+        val abilities = Abilities(150.0, 220.0)
+        val cooper = cooperTest(200.0, abilities)
+        val cooperWork = cooper.steps.indexOfFirst { it.kind == StepKind.WORK }
+        assertEquals("12-minute test", stepName(testState(cooper, stepIndex = cooperWork, interval = 1)))
+        val cooperCountdown =
+            testState(cooper, stepIndex = 0, next = cooper.steps[cooperWork], countdown = 5)
+        assertEquals("12-minute test is next", nextIntervalName(cooperCountdown))
+        assertEquals("12-minute test is next", headContent(cooperCountdown, GuideBy.POWER).title)
+
+        val step = stepTest(stepTestWatts(abilities), abilities)
+        val third = step.steps.indexOfFirst { it.kind == StepKind.WORK } + 2
+        assertEquals("Step 3 of 8", stepName(testState(step, stepIndex = third, interval = 3)))
+        val stepCountdown =
+            testState(step, stepIndex = third - 1, next = step.steps[third], countdown = 4, intervals = 8)
+        assertEquals("Step 3 of 8 is next", nextIntervalName(stepCountdown))
+    }
+
+    @Test
+    fun `adjusted title names the direction and size`() {
+        val workout = testWorkout(warmUp, work, work)
+        val state = testState(workout, stepIndex = 1, interval = 1, adjustedPercent = -3)
+        assertEquals("Interval 1 of 2 · 3% easier", stepName(state))
+        assertEquals("Interval 1 of 2 · 3% harder", stepName(state.copy(adjustedPercent = 3)))
+        assertEquals("Interval 1 of 2", stepName(state.copy(adjustedPercent = 0)))
     }
 }

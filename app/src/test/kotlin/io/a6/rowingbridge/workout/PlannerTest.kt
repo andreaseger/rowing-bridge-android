@@ -1,6 +1,7 @@
 package io.a6.rowingbridge.workout
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -44,7 +45,7 @@ class PlannerTest {
         val goals =
             (2_000..30_000 step 500).map { Goal.Distance(it) } +
                 (10..120 step 5).map { Goal.Time(it * 60) }
-        for (type in WorkoutType.entries) {
+        for (type in WorkoutType.entries.filterNot { it.benchmark }) {
             for (goal in goals) {
                 for (ability in abilities) {
                     val workout = plan(type, goal, ability)
@@ -107,7 +108,7 @@ class PlannerTest {
         assertEquals(StepKind.COOLDOWN, workout.steps.last().kind)
         for (step in workout.steps) {
             when (val end = step.end) {
-                is StepEnd.Distance -> assertTrue("${end.meters} m", end.meters >= 50.0)
+                is StepEnd.Distance -> assertTrue("${end.meters} m", end.meters >= 10.0)
                 is StepEnd.Time -> assertTrue("${end.seconds} s", end.seconds >= 15.0)
                 is StepEnd.Goal -> assertTrue("${end.minSeconds} s", end.minSeconds >= 60.0)
             }
@@ -129,11 +130,11 @@ class PlannerTest {
             is Goal.Time -> {
                 assertEquals(StepEnd.Goal(60.0), workout.steps.last().end)
                 for (step in workout.steps.dropLast(1)) {
-                    if (type == WorkoutType.REPEATS_500 && step.kind == StepKind.WORK) {
-                        assertEquals(StepEnd.Distance(500.0), step.end)
+                    if (step.end is StepEnd.Distance) {
+                        assertTrue("$type $goal", step.end.meters >= 10.0)
                     } else {
                         val seconds = (step.end as StepEnd.Time).seconds
-                        assertEquals(0.0, seconds % 15.0, 1e-9)
+                        assertEquals("$type $goal ${step.kind} $seconds", 0.0, seconds % 15.0, 1e-9)
                     }
                 }
             }
@@ -159,6 +160,22 @@ class PlannerTest {
                     },
                 )
             }
+
+            WorkoutType.PYRAMID -> {
+                assertTrue(work.all { it.end is StepEnd.Distance })
+            }
+
+            WorkoutType.SPRINTS -> {
+                assertTrue(work.all { it.target.spm == 30 })
+            }
+
+            WorkoutType.SURPRISE -> {
+                assertTrue(work.isNotEmpty())
+            }
+
+            else -> {
+                error("not a plan type")
+            }
         }
         val rest = workout.steps.filter { it.kind == StepKind.EASY }
         if (type == WorkoutType.RATE_LADDER) {
@@ -167,5 +184,130 @@ class PlannerTest {
         if (type == WorkoutType.REPEATS_500) {
             assertEquals((work.size - 1).coerceAtLeast(0), rest.size)
         }
+    }
+
+    @Test
+    fun `pyramid uses the symmetric pieces and steady filler when there is room`() {
+        val workout = plan(WorkoutType.PYRAMID, Goal.Time(45 * 60), Abilities(150.0, 220.0))
+        val work = workout.steps.filter { it.kind == StepKind.WORK }
+        assertEquals(listOf(250.0, 500.0, 750.0, 500.0, 250.0), work.map { (it.end as StepEnd.Distance).meters })
+        assertEquals(listOf(28, 26, 24, 26, 28), work.map { it.target.spm })
+        assertEquals(1.05 * 220.0, work[0].target.watts, 1e-9)
+        assertEquals(220.0, work[1].target.watts, 1e-9)
+        assertEquals(0.92 * 220.0, work[2].target.watts, 1e-9)
+        val rests = workout.steps.filter { it.kind == StepKind.EASY }
+        assertEquals(4, rests.size)
+        assertTrue(rests.all { (it.end as StepEnd.Distance).meters == 200.0 })
+        assertTrue(workout.steps.any { it.kind == StepKind.STEADY })
+    }
+
+    @Test
+    fun `pyramid shrinks to a shorter symmetric shape for a short goal`() {
+        val workout = plan(WorkoutType.PYRAMID, Goal.Time(10 * 60), Abilities(150.0, 220.0))
+        val distances = workout.steps.filter { it.kind == StepKind.WORK }.map { (it.end as StepEnd.Distance).meters }
+        assertEquals(distances, distances.reversed())
+        assertTrue(distances.none { it > 500.0 })
+    }
+
+    @Test
+    fun `sprints puts sets of eight with two minute breaks and shortens a short goal`() {
+        val workout = plan(WorkoutType.SPRINTS, Goal.Time(30 * 60), Abilities(150.0, 220.0))
+        val work = workout.steps.filter { it.kind == StepKind.WORK }
+        assertEquals(16, work.size)
+        assertTrue(work.all { it.target.spm == 30 && it.end == StepEnd.Time(30.0) })
+        assertEquals(1.15 * 220.0, work.first().target.watts, 1e-9)
+        val longRests =
+            workout.steps.filter { it.kind == StepKind.EASY && (it.end as StepEnd.Time).seconds >= 120.0 }
+        assertEquals(1, longRests.size)
+        assertEquals(StepEnd.Time(120.0), longRests.single().end)
+
+        val short = plan(WorkoutType.SPRINTS, Goal.Time(10 * 60), Abilities(150.0, 220.0))
+        val shortWork = short.steps.filter { it.kind == StepKind.WORK }
+        assertTrue(shortWork.size in 4..7)
+        assertTrue(shortWork.all { it.end == StepEnd.Time(30.0) })
+    }
+
+    @Test
+    fun `sprint steps round to ten metres for a distance goal`() {
+        val workout = plan(WorkoutType.SPRINTS, Goal.Distance(5_000), Abilities(150.0, 220.0))
+        val work = workout.steps.filter { it.kind == StepKind.WORK }
+        assertTrue(work.isNotEmpty())
+        assertTrue(work.all { (it.end as StepEnd.Distance).meters % 10.0 == 0.0 })
+        val sum = workout.steps.sumOf { (it.end as StepEnd.Distance).meters }
+        assertEquals(5_000.0, sum, 1e-9)
+    }
+
+    @Test
+    fun `surprise is seeded and avoids equal neighbours`() {
+        val abilities = Abilities(150.0, 220.0)
+        val plans =
+            (0L..4L).map { seed ->
+                val first = plan(WorkoutType.SURPRISE, Goal.Time(30 * 60), abilities, seed)
+                val second = plan(WorkoutType.SURPRISE, Goal.Time(30 * 60), abilities, seed)
+                assertEquals(first, second)
+                assertTrue(first.steps.any { it.kind == StepKind.WORK })
+                assertTrue(first.steps.zipWithNext().none { (a, b) -> a == b })
+                first
+            }
+        assertTrue(plans.distinct().size > 1)
+    }
+
+    @Test
+    fun `cooper test has seven minute warm up one twelve minute piece and four minute cooldown`() {
+        assertTrue(WorkoutType.COOPER.benchmark)
+        assertTrue(WorkoutType.STEP_TEST.benchmark)
+        assertFalse(WorkoutType.STEADY.benchmark)
+        val abilities = Abilities(150.0, 220.0)
+        assertTrue(
+            runCatching { plan(WorkoutType.COOPER, Goal.Time(30 * 60), abilities) }.isFailure,
+        )
+        val workout = cooperTest(200.0, abilities)
+        assertEquals(WorkoutType.COOPER, workout.type)
+        val warm = workout.steps.takeWhile { it.kind == StepKind.WARM_UP }
+        assertEquals(5, warm.size)
+        assertEquals(420.0, warm.sumOf { (it.end as StepEnd.Time).seconds }, 1e-9)
+        assertTrue(warm[0].target.watts < warm[1].target.watts)
+        assertTrue(warm[1].target.watts < warm[2].target.watts)
+        val work = workout.steps.filter { it.kind == StepKind.WORK }
+        assertEquals(1, work.size)
+        assertEquals(StepEnd.Time(720.0), work.single().end)
+        assertEquals(Target(200.0, 26), work.single().target)
+        assertEquals(Measure.POWER, work.single().judgedBy)
+        val cooldown = workout.steps.takeLastWhile { it.kind == StepKind.COOLDOWN }
+        assertEquals(2, cooldown.size)
+        assertEquals(240.0, cooldown.sumOf { (it.end as StepEnd.Time).seconds }, 1e-9)
+        assertTrue(cooldown.all { it.end is StepEnd.Time })
+        val total = workout.steps.sumOf { (it.end as StepEnd.Time).seconds }
+        val goal = workout.goal as Goal.Time
+        assertEquals(total, goal.seconds.toDouble(), 1e-6)
+    }
+
+    @Test
+    fun `step test has rising rate steps and exact total`() {
+        val abilities = Abilities(150.0, 220.0)
+        val watts = stepTestWatts(abilities)
+        assertEquals(8, watts.size)
+        assertEquals(90.0, watts.first(), 1e-9)
+        assertEquals(295.0, watts.last(), 1e-9)
+        for (index in 1 until watts.size) {
+            assertTrue(watts[index] >= watts[index - 1] + 5.0)
+        }
+        val workout = stepTest(watts, abilities)
+        assertEquals(WorkoutType.STEP_TEST, workout.type)
+        val warm = workout.steps.first()
+        assertEquals(StepKind.WARM_UP, warm.kind)
+        assertEquals(StepEnd.Time(240.0), warm.end)
+        val work = workout.steps.filter { it.kind == StepKind.WORK }
+        assertEquals(8, work.size)
+        assertEquals(watts, work.map { it.target.watts })
+        assertEquals((0 until 8).map { 18 + 2 * it }, work.map { it.target.spm })
+        assertTrue(work.all { it.end == StepEnd.Time(120.0) && it.judgedBy == Measure.POWER })
+        val cooldown = workout.steps.takeLastWhile { it.kind == StepKind.COOLDOWN }
+        assertEquals(2, cooldown.size)
+        assertTrue(cooldown.last().end is StepEnd.Time)
+        val goal = workout.goal as Goal.Time
+        assertEquals(1440, goal.seconds)
+        val total = workout.steps.sumOf { (it.end as StepEnd.Time).seconds }
+        assertEquals(total, goal.seconds.toDouble(), 1e-9)
     }
 }

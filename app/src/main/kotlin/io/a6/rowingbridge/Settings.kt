@@ -6,6 +6,7 @@ import io.a6.rowingbridge.ant.AntConfig
 import io.a6.rowingbridge.session.SessionStore
 import io.a6.rowingbridge.workout.WorkoutRecord
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.benchmark
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,6 +87,7 @@ data class Settings(
     val planning: Planning = Planning(),
     val guideBy: GuideBy = GuideBy.PACE,
     val beeps: Boolean = true,
+    val adjustWhileRowing: Boolean = false,
 ) {
     companion object {
         val LAP_CHOICES = listOf(250, 500, 1000, 2000, 5000)
@@ -140,7 +142,9 @@ class SettingsStore(
                         distanceM = getInt("planning.distance", default.planning.distanceM),
                         timeMin = getInt("planning.time", default.planning.timeMin),
                         type =
-                            getString("planning.type", null)?.let(WorkoutType::valueOf)
+                            getString("planning.type", null)
+                                ?.let(WorkoutType::valueOf)
+                                ?.takeUnless { it.benchmark }
                                 ?: default.planning.type,
                         adjustments =
                             WorkoutType.entries
@@ -151,6 +155,7 @@ class SettingsStore(
                     ),
                 guideBy = getString("guideBy", null)?.let(GuideBy::valueOf) ?: default.guideBy,
                 beeps = getBoolean("beeps", default.beeps),
+                adjustWhileRowing = getBoolean("adjustWhileRowing", default.adjustWhileRowing),
             )
         }
 
@@ -182,5 +187,6 @@ class SettingsStore(
             }
             putString("guideBy", settings.guideBy.name)
             putBoolean("beeps", settings.beeps)
+            putBoolean("adjustWhileRowing", settings.adjustWhileRowing)
         }
 }

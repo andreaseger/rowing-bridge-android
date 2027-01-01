@@ -36,6 +36,7 @@ fun GuidedScreen(
     ant: AntStatus,
     onAllowStick: () -> Unit,
     onStop: () -> Unit,
+    onSkip: () -> Unit,
 ) = BoxWithConstraints(
     Modifier
         .fillMaxSize()
@@ -53,19 +54,19 @@ fun GuidedScreen(
     ProvideTabletScale(fit) {
         when {
             fit.landscape && fit.tablet -> {
-                TabletLandscape(state, view, guideBy, lights, gauge, onStop)
+                TabletLandscape(state, view, guideBy, lights, gauge, onStop, onSkip)
             }
 
             fit.landscape -> {
-                PhoneLandscape(state, view, guideBy, lights, gauge, onStop)
+                PhoneLandscape(state, view, guideBy, lights, gauge, onStop, onSkip)
             }
 
             fit.tablet -> {
-                TabletPortrait(state, view, guideBy, gaugeSize, lights, gauge, onStop)
+                TabletPortrait(state, view, guideBy, gaugeSize, lights, gauge, onStop, onSkip)
             }
 
             else -> {
-                PhonePortrait(state, view, guideBy, gaugeSize, lights, gauge, onStop)
+                PhonePortrait(state, view, guideBy, gaugeSize, lights, gauge, onStop, onSkip)
             }
         }
     }
@@ -79,6 +80,7 @@ private fun TabletLandscape(
     lights: @Composable () -> Unit,
     gauge: @Composable (Modifier) -> Unit,
     onStop: () -> Unit,
+    onSkip: () -> Unit,
 ) = Row(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).fillMaxHeight()) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -93,7 +95,7 @@ private fun TabletLandscape(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         GuidedHead(state, guideBy, compact = false, Modifier.fillMaxWidth().height(93.dp))
-        GuidedTrack(state, guideBy, Modifier.fillMaxWidth().weight(1f))
+        GuidedTrack(state, guideBy, onSkip, Modifier.fillMaxWidth().weight(1f))
         GuidedStrip(state, Modifier.fillMaxWidth().height(120.dp))
     }
 }
@@ -106,6 +108,7 @@ private fun PhoneLandscape(
     lights: @Composable () -> Unit,
     gauge: @Composable (Modifier) -> Unit,
     onStop: () -> Unit,
+    onSkip: () -> Unit,
 ) = Row(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f).fillMaxHeight()) {
         gauge(Modifier.fillMaxSize())
@@ -117,7 +120,7 @@ private fun PhoneLandscape(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         GuidedHead(state, guideBy, compact = true, Modifier.fillMaxWidth().height(60.dp))
-        GuidedTrack(state, guideBy, Modifier.fillMaxWidth().weight(1f))
+        GuidedTrack(state, guideBy, onSkip, Modifier.fillMaxWidth().weight(1f))
     }
 }
 
@@ -130,6 +133,7 @@ private fun TabletPortrait(
     lights: @Composable () -> Unit,
     gauge: @Composable (Modifier) -> Unit,
     onStop: () -> Unit,
+    onSkip: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxWidth().height(gaugeSize)) {
         gauge(Modifier.size(gaugeSize).align(Alignment.Center))
@@ -142,7 +146,7 @@ private fun TabletPortrait(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         GuidedHead(state, guideBy, compact = false, Modifier.fillMaxWidth().height(93.dp))
-        GuidedTrack(state, guideBy, Modifier.fillMaxWidth().weight(1f))
+        GuidedTrack(state, guideBy, onSkip, Modifier.fillMaxWidth().weight(1f))
         GuidedStrip(state, Modifier.fillMaxWidth().height(120.dp))
     }
 }
@@ -156,6 +160,7 @@ private fun PhonePortrait(
     lights: @Composable () -> Unit,
     gauge: @Composable (Modifier) -> Unit,
     onStop: () -> Unit,
+    onSkip: () -> Unit,
 ) = Column(Modifier.fillMaxSize()) {
     GuidedHead(
         state,
@@ -176,6 +181,7 @@ private fun PhonePortrait(
     GuidedTrack(
         state,
         guideBy,
+        onSkip,
         Modifier.fillMaxWidth().weight(1f).padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
     )
 }

@@ -114,9 +114,10 @@ class Bridge(
     private class Session(
         val recorder: Recorder?,
         workout: Workout?,
+        adjust: Boolean = false,
     ) {
         val tracker = SessionTracker()
-        val engine = workout?.let(::WorkoutEngine)
+        val engine = workout?.let { WorkoutEngine(it, adjust) }
         var guide: GuideState? = engine?.update(Reading(0.0, 0.0, 0, 0.0, 0.0))
         var source = ""
 
@@ -140,7 +141,12 @@ class Bridge(
         if (picked != null) rememberRower(KnownRower(picked.address, picked.name))
         val rower = settings.value.rower ?: return
 
-        val session = Session(recorder = if (settings.value.record) Recorder() else null, workout = workout)
+        val session =
+            Session(
+                recorder = if (settings.value.record) Recorder() else null,
+                workout = workout,
+                adjust = settings.value.adjustWhileRowing,
+            )
         this.session = session
         liveState.value = LiveView()
         guideState.value = session.guide
@@ -159,6 +165,18 @@ class Bridge(
                     }
                 }
             }
+    }
+
+    /** Leaves the rest of a step test for its cooldown. */
+    fun skipToCooldown() {
+        val session = session ?: return
+        val engine = session.engine ?: return
+        scope.launch {
+            if (this@Bridge.session !== session) return@launch
+            val next = engine.skipToCooldown() ?: return@launch
+            session.guide = next
+            guideState.value = next
+        }
     }
 
     /** Ends the session, or the attempt to start one. */

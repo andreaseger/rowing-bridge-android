@@ -7,10 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +53,7 @@ import kotlin.math.max
 fun GuidedTrack(
     state: GuideState,
     guideBy: GuideBy,
+    onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = palette
@@ -90,9 +94,24 @@ fun GuidedTrack(
                 }
             drawTrack(scene, current.timeSec + offset, guideBy, measurer, palette)
         }
-        NudgeOverlay(state, Modifier.align(Alignment.BottomCenter))
+        val skipClearance = if (state.canSkip) SKIP_BUTTON_CLEARANCE else 0.dp
+        NudgeOverlay(state, Modifier.align(Alignment.BottomCenter).padding(bottom = skipClearance))
+        if (state.canSkip) {
+            Button(
+                onClick = onSkip,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .heightIn(min = 48.dp),
+            ) {
+                Text("That's my limit", maxLines = 1)
+            }
+        }
     }
 }
+
+private val SKIP_BUTTON_CLEARANCE = 68.dp
 
 /** The track moves about a pixel in this time, so more frames would only cost battery. */
 private const val FRAME_PAUSE_MS = 60L
