@@ -22,8 +22,8 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
-private const val BOAT_UPPER_Y = 200f
-private const val BOAT_LOWER_Y = 360f
+private const val BOAT_UPPER_Y = 175f
+private const val BOAT_LOWER_Y = 330f
 private const val BOAT_MID_Y = (BOAT_UPPER_Y + BOAT_LOWER_Y) / 2f
 private const val BOAT_DIVIDER_Y = BOAT_MID_Y
 private const val BOAT_HULL_HALF_WIDTH = 15f

@@ -70,12 +70,20 @@ import io.a6.rowingbridge.session.formatMeters
 import io.a6.rowingbridge.session.formatPace
 import io.a6.rowingbridge.session.formatPaceShort
 import io.a6.rowingbridge.session.highlights
+import io.a6.rowingbridge.workout.Benchmarks
 import io.a6.rowingbridge.workout.Measure
 import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.StepRecord
 import io.a6.rowingbridge.workout.Tuning
 import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.attemptOf
+import io.a6.rowingbridge.workout.attempts
+import io.a6.rowingbridge.workout.benchmark
+import io.a6.rowingbridge.workout.changeFrom
 import io.a6.rowingbridge.workout.finishTuningLine
+import io.a6.rowingbridge.workout.isNewBest
+import io.a6.rowingbridge.workout.previousAttempt
 import io.a6.rowingbridge.workout.tuning
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +102,7 @@ fun FinishScreen(
     finished: Phase.Finished,
     lapMeters: Int,
     guideBy: GuideBy,
+    benchmarks: Benchmarks,
     onNewSession: () -> Unit,
     onEffort: (Int?) -> Unit,
 ) {
@@ -144,11 +153,11 @@ fun FinishScreen(
                 }
 
                 flat -> {
-                    FlatContent(result, lapMeters, guideBy, workout, effort, changeEffort, actions, inset)
+                    FlatContent(result, lapMeters, guideBy, workout, benchmarks, effort, changeEffort, actions, inset)
                 }
 
                 else -> {
-                    Content(result, lapMeters, guideBy, workout, wide, effort, changeEffort, inset)
+                    Content(result, lapMeters, guideBy, workout, benchmarks, wide, effort, changeEffort, inset)
                 }
             }
         }
@@ -161,19 +170,23 @@ private fun Content(
     lapMeters: Int,
     guideBy: GuideBy,
     workout: WorkoutRecord?,
+    benchmarks: Benchmarks,
     wide: Boolean,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
-    val nextTuning = remember(workout, effort) { workout?.let { tuning(it, effort) } }
+    val nextTuning = remember(workout, effort) { workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort) } }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Session complete", style = MaterialTheme.typography.headlineSmall)
         Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+        if (workout != null && workout.type.benchmark) {
+            BenchmarkResultPanel(workout, result.startedAtMs, benchmarks, Modifier.fillMaxWidth())
+        }
         val rated = result.timeSec >= SessionStore.MIN_SESSION_SEC
         if (wide && rated && workout != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -203,13 +216,14 @@ private fun FlatContent(
     lapMeters: Int,
     guideBy: GuideBy,
     workout: WorkoutRecord?,
+    benchmarks: Benchmarks,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     actions: @Composable (Modifier) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
-    val nextTuning = remember(workout, effort) { workout?.let { tuning(it, effort) } }
+    val nextTuning = remember(workout, effort) { workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort) } }
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
@@ -220,11 +234,71 @@ private fun FlatContent(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (workout != null && workout.type.benchmark) {
+                BenchmarkResultPanel(workout, result.startedAtMs, benchmarks, Modifier.fillMaxWidth())
+            }
             if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort, nextTuning)
             if (workout != null) IntervalsPanel(workout, guideBy)
             Totals(result)
             HighlightCards(result, highlights)
             Details(result)
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkResultPanel(
+    workout: WorkoutRecord,
+    startedAtMs: Long,
+    benchmarks: Benchmarks,
+    modifier: Modifier = Modifier,
+) {
+    val palette = palette
+    val attempt = remember(workout, startedAtMs) { attemptOf(workout, startedAtMs) }
+    Panel(workout.type.title, modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (attempt == null) {
+                Text(
+                    "Not finished, so it doesn't count.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted,
+                )
+            } else {
+                if (attempt.type == WorkoutType.COOPER) {
+                    Reading(
+                        formatMeters(attempt.value),
+                        palette.ink,
+                        Modifier.fillMaxWidth().height(60.dp),
+                        "m",
+                    )
+                } else {
+                    Reading(
+                        formatInt(attempt.value),
+                        palette.ink,
+                        Modifier.fillMaxWidth().height(60.dp),
+                        "W",
+                    )
+                }
+                detailText(attempt.detail)?.let { Caption(it) }
+                val attempts = benchmarks.attempts(workout.type)
+                val previous = previousAttempt(attempts, startedAtMs)
+                val change = changeFrom(attempt, previous)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (change != null) {
+                        Text(
+                            "${changeText(change, workout.type)} since last time",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (change > 0) palette.power else palette.muted,
+                        )
+                    }
+                    if (isNewBest(attempts, startedAtMs, attempt.value)) {
+                        Text("New best", style = MaterialTheme.typography.bodyMedium, color = palette.power)
+                    }
+                }
+            }
         }
     }
 }
@@ -273,7 +347,7 @@ private fun IntervalRow(
         Cell("$number", 0.45f, palette.muted, TextAlign.Start)
         Cell(target, 1.1f)
         Cell(actual, 1.1f)
-        Cell(formatDecimal(step.avgSpm), 0.7f, palette.rate)
+        Cell(if (step.avgSpm > 0.0) formatDecimal(step.avgSpm) else "–", 0.7f, palette.rate)
         Cell(share, 0.8f)
     }
 }

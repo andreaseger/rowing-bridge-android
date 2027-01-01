@@ -8,6 +8,7 @@ import io.a6.rowingbridge.workout.StepRecord
 import io.a6.rowingbridge.workout.Target
 import io.a6.rowingbridge.workout.WorkoutRecord
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.attemptOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -36,9 +37,11 @@ class SessionStore(
     fun save(session: SavedSession) {
         requireEffort(session.effort)
         if (session.result.timeSec < MIN_SESSION_SEC) return
-        val target = File(directory, "${session.result.startedAtMs}${if (session.permanent) PERMANENT else ""}$SUFFIX")
+        val permanent = session.permanent || attemptOf(session) != null
+        val stored = if (permanent == session.permanent) session else session.copy(permanent = permanent)
+        val target = File(directory, "${session.result.startedAtMs}${if (permanent) PERMANENT else ""}$SUFFIX")
         val replaced = find(session.result.startedAtMs)
-        write(target, session)
+        write(target, stored)
         if (replaced != null && replaced != target) replaced.delete()
         makeRoom()
     }
@@ -58,6 +61,16 @@ class SessionStore(
         block(
             sessionFiles()
                 .asSequence()
+                .mapNotNull(::read),
+        )
+
+    /** Like [read], but opens only the permanent files, newest first. */
+    @Synchronized
+    fun <T> readPermanent(block: (Sequence<SavedSession>) -> T): T =
+        block(
+            sessionFiles()
+                .asSequence()
+                .filter { it.permanent }
                 .mapNotNull(::read),
         )
 
@@ -213,6 +226,7 @@ class SessionStore(
                     .putFinite("steadyWatts", record.abilities.steadyWatts)
                     .putFinite("intervalWatts", record.abilities.intervalWatts),
             ).put("plannedWorkSteps", record.plannedWorkSteps)
+            .put("plannedWatts", JSONArray().apply { record.plannedWatts.forEach { put(it.finite()) } })
             .put("steps", JSONArray().apply { record.steps.forEach { put(encodeStepRecord(it)) } })
 
     private fun decodeWorkout(json: JSONObject): WorkoutRecord {
@@ -248,12 +262,21 @@ class SessionStore(
                     avgSpm = step.doubleOrZero("avgSpm"),
                 )
             }
+        val plannedWatts =
+            if (json.has("plannedWatts")) {
+                json.getJSONArray("plannedWatts").let { watts ->
+                    List(watts.length()) { index -> watts.doubleOrZero(index) }
+                }
+            } else {
+                steps.filter { it.kind == StepKind.WORK }.map { it.target.watts }
+            }
         return WorkoutRecord(
             type = WorkoutType.valueOf(json.getString("type")),
             goal = goal,
             abilities = abilities,
             steps = steps,
             plannedWorkSteps = json.getInt("plannedWorkSteps"),
+            plannedWatts = plannedWatts,
         )
     }
 
@@ -373,6 +396,8 @@ private fun JSONObject.putFinite(
 ): JSONObject = put(key, value.finite())
 
 private fun JSONObject.doubleOrZero(key: String): Double = if (isNull(key)) 0.0 else getDouble(key)
+
+private fun JSONArray.doubleOrZero(index: Int): Double = if (isNull(index)) 0.0 else getDouble(index)
 
 private fun JSONObject.optionalDouble(key: String): Double? =
     if (isNull(key)) null else getDouble(key).takeIf { it.isFinite() }

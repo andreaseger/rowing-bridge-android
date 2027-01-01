@@ -121,7 +121,8 @@ class WorkoutEngine(
     }
 
     fun record(): WorkoutRecord {
-        val plannedWorkSteps = steps.count { it.kind == StepKind.WORK }
+        val plannedWorkSteps = originalSteps.count { it.kind == StepKind.WORK }
+        val plannedWatts = originalSteps.filter { it.kind == StepKind.WORK }.map { it.target.watts }
         if (!started) {
             return WorkoutRecord(
                 workout.type,
@@ -129,6 +130,7 @@ class WorkoutEngine(
                 workout.abilities,
                 emptyList(),
                 plannedWorkSteps,
+                plannedWatts,
             )
         }
         val records = mutableListOf<StepRecord>()
@@ -192,6 +194,7 @@ class WorkoutEngine(
             workout.abilities,
             records,
             plannedWorkSteps,
+            plannedWatts,
         )
     }
 

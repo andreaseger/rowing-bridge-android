@@ -13,8 +13,11 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 - Sessions can be recorded to a JSON file.
 - Finished sessions stay in the app, also without recording, and the summary asks how hard each was. Only when they take
   more than 5 MB, the oldest are deleted.
-- Guided workouts plan a distance or time goal with steady, rate ladder or 500 m repeat pieces. Targets adapt to the last
-  sessions, the last workout of each type and how hard it felt, and can be nudged easier or harder before starting.
+- Guided workouts take a distance or time goal that includes warm-up and cooldown, and fill it with a steady piece, rate
+  ladder, 500 m repeats, pyramid, sprints or a surprise mix. Beside the gauge, either the strokes or a race against a
+  pace boat guide through each interval. Targets adapt to the last sessions, the last workout of each type and how hard it
+  felt, and can be changed before starting or, if wanted, adjust while rowing.
+- Two fitness tests, the 12 minute Cooper test and a step test, keep all their results to compare over time.
 
 ![Live screen](assets/live.png)
 

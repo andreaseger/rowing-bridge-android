@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.a6.rowingbridge.ui.BenchmarkScreen
 import io.a6.rowingbridge.ui.FinishScreen
 import io.a6.rowingbridge.ui.GuidedScreen
 import io.a6.rowingbridge.ui.LiveScreen
@@ -23,6 +24,7 @@ import io.a6.rowingbridge.ui.PlanScreen
 import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.ui.SetupScreen
 import io.a6.rowingbridge.ui.palette
+import io.a6.rowingbridge.workout.WorkoutType
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
@@ -51,9 +53,14 @@ class MainActivity : ComponentActivity() {
         val phase by bridge.phase.collectAsStateWithLifecycle()
         val ant by bridge.ant.collectAsStateWithLifecycle()
         val coach by app.coach.collectAsStateWithLifecycle()
+        val benchmarks by app.benchmarks.collectAsStateWithLifecycle()
         var planning by rememberSaveable { mutableStateOf(false) }
+        var benchmark by rememberSaveable { mutableStateOf<WorkoutType?>(null) }
         LaunchedEffect(phase) {
-            if (phase is Phase.Live) planning = false
+            if (phase is Phase.Live) {
+                planning = false
+                benchmark = null
+            }
         }
 
         RowingBridgeTheme(settings.theme) {
@@ -64,14 +71,30 @@ class MainActivity : ComponentActivity() {
             )
             when (val current = phase) {
                 is Phase.Setup, is Phase.Connecting -> {
-                    if (planning) {
+                    val selectedBenchmark = benchmark
+                    if (selectedBenchmark != null) {
+                        BenchmarkScreen(
+                            type = selectedBenchmark,
+                            phase = current,
+                            settings = settings,
+                            coach = coach,
+                            benchmarks = benchmarks,
+                            bluetooth = app.bluetooth,
+                            nearbyRowers = bridge::nearbyRowers,
+                            onStart = bridge::start,
+                            onCancel = bridge::stop,
+                            onBack = { benchmark = null },
+                        )
+                    } else if (planning) {
                         PlanScreen(
                             phase = current,
                             settings = settings,
                             coach = coach,
+                            benchmarks = benchmarks,
                             bluetooth = app.bluetooth,
                             nearbyRowers = bridge::nearbyRowers,
                             onSettings = app.settings::update,
+                            onBenchmark = { benchmark = it },
                             onStart = bridge::start,
                             onCancel = bridge::stop,
                             onBack = { planning = false },
@@ -125,6 +148,7 @@ class MainActivity : ComponentActivity() {
                         current,
                         settings.lapMeters,
                         settings.guideBy,
+                        benchmarks,
                         onNewSession = bridge::newSession,
                         onEffort = { effort -> app.setEffort(current.result.startedAtMs, effort) },
                     )

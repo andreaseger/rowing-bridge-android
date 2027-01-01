@@ -189,6 +189,24 @@ class CoachTest {
     }
 
     @Test
+    fun `benchmarks stay out of last and out of the profile`() {
+        val cooper = record(type = WorkoutType.COOPER, share = 0.4)
+        val stepTest = record(type = WorkoutType.STEP_TEST, share = 0.4)
+        val sessions =
+            listOf(
+                session(startedAtMs = 3, watts = 500.0, workout = cooper, effort = 9),
+                session(startedAtMs = 2, watts = 500.0, workout = stepTest, effort = 9),
+            )
+
+        val coach = learnCoach(sessions.asSequence())
+
+        assertNull(coach.last[WorkoutType.COOPER])
+        assertNull(coach.last[WorkoutType.STEP_TEST])
+        assertNull(coach.profile.steadyWatts)
+        assertEquals(0, coach.profile.sessions)
+    }
+
+    @Test
     fun `the fiftieth session still counts`() {
         val sessions =
             (1..50).map { index ->

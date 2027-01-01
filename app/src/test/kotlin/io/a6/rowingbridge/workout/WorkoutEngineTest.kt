@@ -1000,6 +1000,33 @@ class WorkoutEngineTest {
     }
 
     @Test
+    fun `record keeps planned watts of unstarted benchmark steps`() {
+        val workout =
+            Workout(
+                WorkoutType.STEP_TEST,
+                Goal.Time(500),
+                listOf(
+                    step(StepKind.WARM_UP, StepEnd.Time(10.0), watts = 100.0, spm = 20),
+                    step(StepKind.WORK, StepEnd.Time(120.0), watts = 120.0),
+                    step(StepKind.WORK, StepEnd.Time(120.0), watts = 150.0),
+                    step(StepKind.WORK, StepEnd.Time(120.0), watts = 180.0),
+                    step(StepKind.COOLDOWN, StepEnd.Time(30.0), watts = 80.0),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        driver.tick(10.0)
+        driver.tick(20.0)
+
+        val record = driver.engine.record()
+
+        assertEquals(3, record.plannedWorkSteps)
+        assertEquals(listOf(120.0, 150.0, 180.0), record.plannedWatts)
+        assertEquals(1, record.steps.count { it.kind == StepKind.WORK })
+    }
+
+    @Test
     fun `example plans are deterministic`() {
         for (type in WorkoutType.entries.filterNot { it.benchmark }) {
             for (goal in listOf(Goal.Distance(5_000), Goal.Time(30 * 60))) {
