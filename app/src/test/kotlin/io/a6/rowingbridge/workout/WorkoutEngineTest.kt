@@ -29,30 +29,34 @@ class WorkoutEngineTest {
     private class Driver(
         workout: Workout,
         adjust: Boolean = false,
+        maxHeartRate: MaxHeartRate? = null,
     ) {
-        val engine = WorkoutEngine(workout, adjust)
+        val engine = WorkoutEngine(workout, adjust, maxHeartRate)
         var strokes = 0
             private set
 
         fun begin(
             timeSec: Double = 0.0,
             distanceM: Double = 0.0,
-        ): GuideState = engine.update(Reading(timeSec, distanceM, 0, 0.0, 0.0))
+            heartRate: Int? = null,
+        ): GuideState = engine.update(Reading(timeSec, distanceM, 0, 0.0, 0.0, heartRate))
 
         fun stroke(
             timeSec: Double,
             watts: Double,
             spm: Double,
             distanceM: Double = 0.0,
+            heartRate: Int? = null,
         ): GuideState {
             strokes++
-            return engine.update(Reading(timeSec, distanceM, strokes, watts, spm))
+            return engine.update(Reading(timeSec, distanceM, strokes, watts, spm, heartRate))
         }
 
         fun tick(
             timeSec: Double,
             distanceM: Double = 0.0,
-        ): GuideState = engine.update(Reading(timeSec, distanceM, strokes, 0.0, 0.0))
+            heartRate: Int? = null,
+        ): GuideState = engine.update(Reading(timeSec, distanceM, strokes, 0.0, 0.0, heartRate))
     }
 
     @Test
@@ -1024,6 +1028,283 @@ class WorkoutEngineTest {
         assertEquals(3, record.plannedWorkSteps)
         assertEquals(listOf(120.0, 150.0, 180.0), record.plannedWatts)
         assertEquals(1, record.steps.count { it.kind == StepKind.WORK })
+    }
+
+    @Test
+    fun `record keeps heart rate per step`() {
+        val workout =
+            Workout(
+                WorkoutType.STEADY,
+                Goal.Time(20),
+                listOf(
+                    step(StepKind.WORK, StepEnd.Time(10.0)),
+                    step(StepKind.WORK, StepEnd.Time(10.0)),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin(heartRate = 120)
+        driver.tick(5.0, heartRate = 140)
+        driver.tick(10.0, heartRate = 150)
+        driver.tick(15.0)
+        driver.tick(20.0, heartRate = 190)
+        assertTrue(driver.engine.update(Reading(20.0, 0.0, 0, 0.0, 0.0)).finished)
+
+        val record = driver.engine.record()
+
+        assertEquals(130, record.steps[0].avgHeartRate)
+        assertEquals(140, record.steps[0].maxHeartRate)
+        assertEquals(150, record.steps[1].avgHeartRate)
+        assertEquals(150, record.steps[1].maxHeartRate)
+    }
+
+    @Test
+    fun `record leaves heart rate empty without readings`() {
+        val workout =
+            Workout(
+                WorkoutType.STEADY,
+                Goal.Time(10),
+                listOf(step(StepKind.WORK, StepEnd.Time(10.0))),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout)
+        driver.begin()
+        driver.tick(10.0)
+        val record = driver.engine.record()
+        assertNull(record.steps.single().avgHeartRate)
+        assertNull(record.steps.single().maxHeartRate)
+    }
+
+    private fun restWorkout(
+        type: WorkoutType = WorkoutType.REPEATS_500,
+        rest: StepEnd = StepEnd.Time(40.0),
+    ) = Workout(
+        type,
+        Goal.Time(120),
+        listOf(
+            step(StepKind.EASY, rest, watts = 100.0, spm = 18),
+            step(StepKind.WORK, StepEnd.Time(20.0), watts = 200.0, spm = 26),
+            step(StepKind.COOLDOWN, StepEnd.Time(20.0), watts = 80.0, spm = 18),
+        ),
+        Abilities(150.0, 220.0),
+    )
+
+    @Test
+    fun `recovered rest is shortened only after five seconds and half the rest`() {
+        val max = MaxHeartRate(200, tested = true)
+        val driver = Driver(restWorkout(), maxHeartRate = max)
+        driver.begin(heartRate = 120)
+        var state = driver.tick(19.9, heartRate = 120)
+        assertEquals(StepEnd.Time(40.0), state.workout.steps[0].end)
+        assertEquals(140, state.recoverTo)
+        state = driver.tick(20.0, heartRate = 120)
+        assertEquals(StepEnd.Time(30.0), state.workout.steps[0].end)
+        assertEquals(Remaining.Seconds(10.0), state.remaining)
+        assertEquals(10, state.countdown)
+        assertNull(state.recoverTo)
+        state = driver.tick(25.0, heartRate = 120)
+        assertEquals(StepEnd.Time(30.0), state.workout.steps[0].end)
+
+        val late = Driver(restWorkout(), maxHeartRate = max)
+        late.begin(heartRate = 150)
+        late.tick(24.0, heartRate = 120)
+        state = late.tick(28.9, heartRate = 120)
+        assertEquals(StepEnd.Time(40.0), state.workout.steps[0].end)
+        state = late.tick(29.0, heartRate = 120)
+        assertEquals(StepEnd.Time(39.0), state.workout.steps[0].end)
+    }
+
+    @Test
+    fun `recovered distance rest is shortened in metres using the current speed`() {
+        val driver =
+            Driver(restWorkout(rest = StepEnd.Distance(200.0)), maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(heartRate = 120)
+        var state = driver.tick(24.0, distanceM = 96.0, heartRate = 120)
+        assertEquals(StepEnd.Distance(200.0), state.workout.steps[0].end)
+        state = driver.tick(25.0, distanceM = 100.0, heartRate = 120)
+        assertEquals(StepEnd.Distance(140.0), state.workout.steps[0].end)
+        assertEquals(Remaining.Meters(40.0), state.remaining)
+        assertEquals(10, state.countdown)
+    }
+
+    @Test
+    fun `a short dip below target does not shorten the rest`() {
+        val driver = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(heartRate = 120)
+        driver.tick(4.0, heartRate = 150)
+        driver.tick(20.0, heartRate = 120)
+        val state = driver.tick(24.0, heartRate = 150)
+        assertEquals(StepEnd.Time(40.0), state.workout.steps[0].end)
+        assertEquals(140, state.recoverTo)
+    }
+
+    @Test
+    fun `rest is extended only when the maximum was tested`() {
+        val untested = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = false))
+        untested.begin(heartRate = 160)
+        val untestedState = untested.tick(29.0, heartRate = 160)
+        assertEquals(StepEnd.Time(40.0), untestedState.workout.steps[0].end)
+        assertNull(untestedState.recoverTo)
+
+        val tested = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        tested.begin(heartRate = 160)
+        var state = tested.tick(29.0, heartRate = 160)
+        assertEquals(StepEnd.Time(44.0), state.workout.steps[0].end)
+        assertEquals(Remaining.Seconds(15.0), state.remaining)
+        assertEquals(140, state.recoverTo)
+        state = tested.tick(30.0, heartRate = 160)
+        assertEquals(StepEnd.Time(45.0), state.workout.steps[0].end)
+        assertEquals(140, state.recoverTo)
+    }
+
+    @Test
+    fun `extended rests stop at one and a half times the planned length`() {
+        val driver = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        var state = driver.begin(heartRate = 160)
+        var time = 0.0
+        while (time < 59.0) {
+            time += 1.0
+            state = driver.tick(time, heartRate = 160)
+            val end = state.workout.steps[0].end as StepEnd.Time
+            assertTrue("rest reached ${end.seconds}", end.seconds <= 60.0)
+        }
+        assertEquals(StepEnd.Time(60.0), state.workout.steps[0].end)
+        assertTrue(state.countdown != null)
+        assertNull(state.recoverTo)
+        state = driver.tick(59.5, heartRate = 160)
+        assertEquals(StepEnd.Time(60.0), state.workout.steps[0].end)
+    }
+
+    @Test
+    fun `recovered heart rate stops extending the rest`() {
+        val driver = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(heartRate = 160)
+        driver.tick(29.0, heartRate = 160)
+        var state = driver.tick(30.0, heartRate = 160)
+        val end = state.workout.steps[0].end
+        assertEquals(StepEnd.Time(45.0), end)
+        state = driver.tick(31.0, heartRate = 120)
+        assertEquals(end, state.workout.steps[0].end)
+        state = driver.tick(32.0, heartRate = 120)
+        assertEquals(end, state.workout.steps[0].end)
+    }
+
+    @Test
+    fun `rest waits only while there is a heart rate signal`() {
+        val driver = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(heartRate = 160)
+        var state = driver.tick(29.0, heartRate = 160)
+        assertEquals(StepEnd.Time(44.0), state.workout.steps[0].end)
+        state = driver.tick(32.0, heartRate = null)
+        assertEquals(StepEnd.Time(44.0), state.workout.steps[0].end)
+        assertNull(state.recoverTo)
+        state = driver.tick(33.0, heartRate = 160)
+        assertEquals(StepEnd.Time(48.0), state.workout.steps[0].end)
+        assertEquals(140, state.recoverTo)
+    }
+
+    @Test
+    fun `rests in sprints do not follow heart rate`() {
+        val driver = Driver(restWorkout(WorkoutType.SPRINTS), maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(heartRate = 160)
+        var state = driver.tick(29.0, heartRate = 160)
+        assertEquals(StepEnd.Time(40.0), state.workout.steps[0].end)
+        assertNull(state.recoverTo)
+        state = driver.tick(35.0, heartRate = 120)
+        assertEquals(StepEnd.Time(40.0), state.workout.steps[0].end)
+    }
+
+    @Test
+    fun `without heart rate readings a known maximum changes nothing`() {
+        val plain = Driver(restWorkout())
+        val known = Driver(restWorkout(), maxHeartRate = MaxHeartRate(200, tested = true))
+        plain.begin()
+        known.begin()
+        assertEquals(
+            plain.engine.update(Reading(0.0, 0.0, 0, 0.0, 0.0)),
+            known.engine.update(Reading(0.0, 0.0, 0, 0.0, 0.0)),
+        )
+        for (time in listOf(10.0, 20.0, 29.0, 30.0, 35.0, 40.0, 50.0)) {
+            assertEquals(
+                "at $time",
+                plain.engine.update(Reading(time, 0.0, 0, 0.0, 0.0)),
+                known.engine.update(Reading(time, 0.0, 0, 0.0, 0.0)),
+            )
+        }
+    }
+
+    @Test
+    fun `cooldown makes up the metres of shortened rests`() {
+        val workout = plan(WorkoutType.REPEATS_500, Goal.Distance(5_000), Abilities(150.0, 220.0))
+        val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
+        var state = driver.begin(timeSec = 0.0, distanceM = 0.0, heartRate = 100)
+        var time = 0.0
+        while (!state.finished && time < 10_000.0) {
+            time += 1.0
+            state = driver.tick(time, time * 4.0, 100)
+        }
+        val steps = driver.engine.record().steps
+        val planned = workout.steps.map { (it.end as StepEnd.Distance).meters }
+        val rest = steps.indexOfFirst { it.kind == StepKind.EASY && it.endM - it.startM < 200 }
+        assertTrue(rest >= 0)
+        assertTrue(steps.last().endM - steps.last().startM > planned.last())
+        assertEquals(5_000.0, steps.last().endM, 0.01)
+    }
+
+    @Test
+    fun `cooldown gives metres to longer rests but keeps a minute`() {
+        val end = { meters: Double -> StepEnd.Distance(meters) }
+        val workout =
+            Workout(
+                WorkoutType.REPEATS_500,
+                Goal.Distance(1_000),
+                listOf(
+                    step(StepKind.EASY, end(200.0), watts = 100.0, spm = 18),
+                    step(StepKind.WORK, end(500.0), watts = 200.0, spm = 26),
+                    step(StepKind.COOLDOWN, end(300.0), watts = 80.0, spm = 18),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(timeSec = 0.0, distanceM = 0.0, heartRate = 190)
+        var time = 0.0
+        while (time < 80.0) {
+            time += 1.0
+            driver.tick(time, time * 4.0, 190)
+        }
+        val steps = driver.engine.workout.steps
+        val meters = steps.map { (it.end as StepEnd.Distance).meters }
+        val minute = Planner.MIN_COOLDOWN_SEC * 500 / wattsToPace(80.0)
+        assertEquals(300.0, meters[0], 0.01)
+        assertEquals(maxOf(200.0, minute), meters[2], 0.01)
+    }
+
+    @Test
+    fun `ongoing workout by distance finishes with extended rests`() {
+        val workout = plan(WorkoutType.REPEATS_500, Goal.Distance(5_000), Abilities(150.0, 220.0))
+        val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
+        var state = driver.begin(timeSec = 0.0, distanceM = 0.0)
+        var time = 0.0
+        var distance = 0.0
+        while (!state.finished && time < 10_000.0) {
+            time += 1.0
+            distance += 4.0
+            val heartRate = if (state.step.kind == StepKind.EASY) 200 else 100
+            state = driver.tick(time, distance, heartRate)
+            assertTrue(state.progress in 0.0..1.0)
+            assertTrue(state.secondsToGoal >= 0.0)
+            when (val remaining = state.remaining) {
+                is Remaining.Meters -> assertTrue(remaining.value >= 0.0)
+                is Remaining.Seconds -> assertTrue(remaining.value >= 0.0)
+            }
+        }
+        assertTrue(state.finished)
+        val record = driver.engine.record()
+        assertEquals(WorkoutType.REPEATS_500, record.type)
+        assertTrue(record.steps.isNotEmpty())
+        assertTrue(record.steps.all { it.complete })
+        assertTrue(workout.steps.any { it.kind == StepKind.EASY })
+        assertTrue(state.workout.steps != workout.steps)
     }
 
     @Test

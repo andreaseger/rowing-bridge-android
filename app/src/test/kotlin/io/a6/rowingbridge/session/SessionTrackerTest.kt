@@ -107,6 +107,7 @@ class SessionTrackerTest {
         }
         tracker.heartRate = 180
         tracker.add(reading(11.0, 100.0, 10))
+        assertEquals(1680 / 11.0, tracker.live().avgHeartRate!!, 0.01)
         val result = tracker.finish()
         assertEquals(150, result.avgHeartRate)
         assertEquals(160, result.maxHeartRate)

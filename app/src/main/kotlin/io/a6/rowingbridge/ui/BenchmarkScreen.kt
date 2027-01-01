@@ -365,7 +365,7 @@ private fun ResultRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(date, style = MaterialTheme.typography.bodyMedium, color = palette.ink)
-            detailText(attempt.detail)?.let { detail ->
+            detailText(attempt)?.let { detail ->
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = palette.muted)
             }
         }
@@ -433,6 +433,11 @@ internal fun resultText(attempt: Attempt): String =
         WorkoutType.STEP_TEST -> "${formatInt(attempt.value)} W"
         else -> formatInt(attempt.value)
     }
+
+internal fun detailText(attempt: Attempt): String? =
+    listOfNotNull(detailText(attempt.detail), attempt.maxHeartRate?.let { "max $it bpm" })
+        .joinToString(" · ")
+        .ifEmpty { null }
 
 internal fun detailText(detail: AttemptDetail): String? =
     when (detail) {

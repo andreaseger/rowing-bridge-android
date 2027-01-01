@@ -65,6 +65,7 @@ data class LiveView(
     val maxSpm: Double = 0.0,
     val heartRate: Int? = null,
     val heartRateSeen: Boolean = false,
+    val avgHeartRate: Double? = null,
     val splits: List<Split> = emptyList(),
     val currentSplitPaceSec: Double = 0.0,
     val recentStrokes: List<Stroke> = emptyList(),

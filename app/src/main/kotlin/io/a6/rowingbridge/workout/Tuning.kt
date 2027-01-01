@@ -14,6 +14,7 @@ fun intervals(type: WorkoutType): Boolean =
 fun tuning(
     record: WorkoutRecord,
     effort: Int?,
+    maxHeartRate: Int? = null,
 ): Tuning {
     val work = record.steps.filter { it.kind == StepKind.WORK }
     val complete = work.count { it.complete }
@@ -31,8 +32,14 @@ fun tuning(
             held < 0.5 -> Held.MISSED
             else -> Held.MOSTLY
         }
-    val feel = effort?.let { feel(record.type, it) }
-    return Tuning(adjust(level, feel), reason(level, feel))
+    val heart =
+        if (effort == null && maxHeartRate != null && level != Held.MISSED) {
+            heartFeel(record, maxHeartRate)
+        } else {
+            null
+        }
+    val feel = effort?.let { feel(record.type, it) } ?: heart
+    return Tuning(adjust(level, feel), reason(level, feel, heart != null))
 }
 
 fun planTuningLine(tuning: Tuning): String =
@@ -111,15 +118,43 @@ private fun adjust(
         }
     }
 
+private fun heartFeel(
+    record: WorkoutRecord,
+    maxHeartRate: Int,
+): Felt? {
+    if (maxHeartRate <= 0) return null
+    val work = record.steps.filter { it.kind == StepKind.WORK }
+    val share =
+        if (intervals(record.type)) {
+            val rates = work.filter { it.complete }.mapNotNull { it.maxHeartRate }
+            if (rates.isEmpty()) null else rates.sumOf { it.toDouble() / maxHeartRate } / rates.size
+        } else {
+            val rated = work.filter { it.avgHeartRate != null && it.endSec > it.startSec }
+            val total = rated.sumOf { it.endSec - it.startSec }
+            if (rated.isEmpty() || total <= 0.0) {
+                null
+            } else {
+                rated.sumOf { (it.endSec - it.startSec) * (it.avgHeartRate ?: 0) / maxHeartRate.toDouble() } / total
+            }
+        } ?: return null
+    val (easyMax, rightMax) = if (intervals(record.type)) 0.80 to 0.90 else 0.70 to 0.80
+    return when {
+        share < easyMax -> Felt.EASY
+        share < rightMax -> Felt.RIGHT
+        else -> null
+    }
+}
+
 private fun reason(
     held: Held,
     felt: Felt?,
+    heart: Boolean = false,
 ): String =
     when (held) {
         Held.STAYED -> {
             when (felt) {
-                Felt.EASY -> "You held it and it felt easy"
-                Felt.RIGHT -> "You held it and it felt right"
+                Felt.EASY -> if (heart) "You held it and your heart rate stayed low" else "You held it and it felt easy"
+                Felt.RIGHT -> if (heart) "You held it and your heart rate was fine" else "You held it and it felt right"
                 Felt.HARD -> "You held it, but it was very hard"
                 null -> "You held it"
             }
@@ -127,10 +162,25 @@ private fun reason(
 
         Held.MOSTLY -> {
             when (felt) {
-                Felt.EASY -> "You mostly held it and it felt easy"
-                Felt.RIGHT -> "You mostly held it and it felt right"
-                Felt.HARD -> "It was hard to hold"
-                null -> "You mostly held it"
+                Felt.EASY -> {
+                    if (heart) {
+                        "You mostly held it and your heart rate stayed low"
+                    } else {
+                        "You mostly held it and it felt easy"
+                    }
+                }
+
+                Felt.RIGHT -> {
+                    if (heart) "You mostly held it" else "You mostly held it and it felt right"
+                }
+
+                Felt.HARD -> {
+                    "It was hard to hold"
+                }
+
+                null -> {
+                    "You mostly held it"
+                }
             }
         }
 

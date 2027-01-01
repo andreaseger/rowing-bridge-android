@@ -6,6 +6,7 @@ import kotlin.math.max
 data class Coach(
     val profile: Profile = Profile(),
     val last: Map<WorkoutType, LastWorkout> = emptyMap(),
+    val maxHeartRate: Int? = null,
 )
 
 data class LastWorkout(
@@ -22,9 +23,10 @@ data class Suggestion(
 fun Coach.suggest(
     type: WorkoutType,
     targetPaceSec: Int,
+    maxHeartRate: Int? = this.maxHeartRate,
 ): Suggestion {
     val last = last[type] ?: return Suggestion(profile.abilities(targetPaceSec), null)
-    val tuning = tuning(last.record, last.effort)
+    val tuning = tuning(last.record, last.effort, maxHeartRate)
     val base = last.record.abilities
     val factor = 1.0 + tuning.percent / PERCENT
     val abilities =
@@ -44,10 +46,12 @@ fun learnCoach(sessions: Sequence<SavedSession>): Coach {
     val fallback = mutableListOf<SavedSession>()
     var sawPlain = false
     var read = 0
+    var maxHeartRate: Int? = null
     val iterator = sessions.iterator()
     while (read < COACH_SESSIONS && iterator.hasNext()) {
         val session = iterator.next()
         read++
+        sustainedMaxHeartRate(session.result.samples)?.let { maxHeartRate = maxOf(maxHeartRate ?: it, it) }
         val workout = session.workout
         if (workout == null) {
             if (!sawPlain) {
@@ -61,7 +65,7 @@ fun learnCoach(sessions: Sequence<SavedSession>): Coach {
         }
     }
     val learned = if (sawPlain) plain else fallback
-    return Coach(learnProfile(learned), last)
+    return Coach(learnProfile(learned), last, maxHeartRate)
 }
 
 private const val COACH_SESSIONS = 50

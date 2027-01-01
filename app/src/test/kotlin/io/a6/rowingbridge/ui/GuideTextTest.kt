@@ -63,6 +63,26 @@ class GuideTextTest {
     }
 
     @Test
+    fun `rest shows the heart rate target without a countdown`() {
+        val state = testState(testWorkout(warmUp, work), stepIndex = 0, cue = Cue.EASY, recoverTo = 129)
+        val power = headContent(state, GuideBy.POWER)
+        assertEquals("Row at 80 W", power.instruction)
+        assertEquals("2:44 · until 129 bpm", power.small)
+        val pace = headContent(state, GuideBy.PACE)
+        assertEquals("Row at 2:44", pace.instruction)
+        assertEquals("80 W · until 129 bpm", pace.small)
+        val countdown =
+            testState(
+                testWorkout(warmUp, work, work),
+                stepIndex = 0,
+                next = work,
+                countdown = 7,
+                recoverTo = 129,
+            )
+        assertEquals("150 W", headContent(countdown, GuideBy.PACE).small)
+    }
+
+    @Test
     fun `countdown points at the next interval`() {
         val workout = testWorkout(warmUp, work, work)
         val state =

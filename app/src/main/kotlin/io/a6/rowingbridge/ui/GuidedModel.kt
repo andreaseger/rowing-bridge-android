@@ -193,10 +193,14 @@ fun headContent(
 
         else -> {
             val target = targetTexts(state.step, guideBy)
+            val small =
+                listOfNotNull(target.small, state.recoverTo?.let { "until $it bpm" })
+                    .joinToString(" · ")
+                    .ifEmpty { null }
             HeadContent(
                 title = stepName(state),
                 instruction = "${cueVerb(state.cue, state.step)} ${target.big}",
-                small = target.small,
+                small = small,
                 right = target.rate,
                 tone = HeadTone.NORMAL,
             )

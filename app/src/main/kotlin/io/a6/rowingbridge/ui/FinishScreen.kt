@@ -61,6 +61,7 @@ import io.a6.rowingbridge.session.Highlight
 import io.a6.rowingbridge.session.HighlightKind
 import io.a6.rowingbridge.session.Metric
 import io.a6.rowingbridge.session.SPLIT_METERS
+import io.a6.rowingbridge.session.SavedSession
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionStore
 import io.a6.rowingbridge.session.formatDecimal
@@ -84,6 +85,7 @@ import io.a6.rowingbridge.workout.changeFrom
 import io.a6.rowingbridge.workout.finishTuningLine
 import io.a6.rowingbridge.workout.isNewBest
 import io.a6.rowingbridge.workout.previousAttempt
+import io.a6.rowingbridge.workout.sustainedMaxHeartRate
 import io.a6.rowingbridge.workout.tuning
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.Dispatchers
@@ -105,8 +107,11 @@ fun FinishScreen(
     benchmarks: Benchmarks,
     onNewSession: () -> Unit,
     onEffort: (Int?) -> Unit,
+    knownMaxHeartRate: Int? = null,
 ) {
     val result = finished.result
+    val maxHeartRate =
+        listOfNotNull(knownMaxHeartRate, sustainedMaxHeartRate(result.samples)).maxOrNull()
     val workout = finished.workout
     val snackbar = remember { SnackbarHostState() }
     var unsaved by rememberSaveable { mutableStateOf(finished.recording != null) }
@@ -153,11 +158,33 @@ fun FinishScreen(
                 }
 
                 flat -> {
-                    FlatContent(result, lapMeters, guideBy, workout, benchmarks, effort, changeEffort, actions, inset)
+                    FlatContent(
+                        result,
+                        lapMeters,
+                        guideBy,
+                        workout,
+                        benchmarks,
+                        maxHeartRate,
+                        effort,
+                        changeEffort,
+                        actions,
+                        inset,
+                    )
                 }
 
                 else -> {
-                    Content(result, lapMeters, guideBy, workout, benchmarks, wide, effort, changeEffort, inset)
+                    Content(
+                        result,
+                        lapMeters,
+                        guideBy,
+                        workout,
+                        benchmarks,
+                        maxHeartRate,
+                        wide,
+                        effort,
+                        changeEffort,
+                        inset,
+                    )
                 }
             }
         }
@@ -171,13 +198,17 @@ private fun Content(
     guideBy: GuideBy,
     workout: WorkoutRecord?,
     benchmarks: Benchmarks,
+    maxHeartRate: Int?,
     wide: Boolean,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
-    val nextTuning = remember(workout, effort) { workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort) } }
+    val nextTuning =
+        remember(workout, effort, maxHeartRate) {
+            workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort, maxHeartRate) }
+        }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -185,7 +216,7 @@ private fun Content(
         Text("Session complete", style = MaterialTheme.typography.headlineSmall)
         Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
         if (workout != null && workout.type.benchmark) {
-            BenchmarkResultPanel(workout, result.startedAtMs, benchmarks, Modifier.fillMaxWidth())
+            BenchmarkResultPanel(workout, result, benchmarks, Modifier.fillMaxWidth())
         }
         val rated = result.timeSec >= SessionStore.MIN_SESSION_SEC
         if (wide && rated && workout != null) {
@@ -217,13 +248,17 @@ private fun FlatContent(
     guideBy: GuideBy,
     workout: WorkoutRecord?,
     benchmarks: Benchmarks,
+    maxHeartRate: Int?,
     effort: Int?,
     onEffort: (Int?) -> Unit,
     actions: @Composable (Modifier) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
-    val nextTuning = remember(workout, effort) { workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort) } }
+    val nextTuning =
+        remember(workout, effort, maxHeartRate) {
+            workout?.takeUnless { it.type.benchmark }?.let { tuning(it, effort, maxHeartRate) }
+        }
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
@@ -235,7 +270,7 @@ private fun FlatContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (workout != null && workout.type.benchmark) {
-                BenchmarkResultPanel(workout, result.startedAtMs, benchmarks, Modifier.fillMaxWidth())
+                BenchmarkResultPanel(workout, result, benchmarks, Modifier.fillMaxWidth())
             }
             if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort, nextTuning)
             if (workout != null) IntervalsPanel(workout, guideBy)
@@ -249,12 +284,13 @@ private fun FlatContent(
 @Composable
 private fun BenchmarkResultPanel(
     workout: WorkoutRecord,
-    startedAtMs: Long,
+    result: SessionResult,
     benchmarks: Benchmarks,
     modifier: Modifier = Modifier,
 ) {
     val palette = palette
-    val attempt = remember(workout, startedAtMs) { attemptOf(workout, startedAtMs) }
+    val startedAtMs = result.startedAtMs
+    val attempt = remember(workout, result) { attemptOf(SavedSession(result, workout = workout)) }
     Panel(workout.type.title, modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (attempt == null) {
@@ -279,7 +315,7 @@ private fun BenchmarkResultPanel(
                         "W",
                     )
                 }
-                detailText(attempt.detail)?.let { Caption(it) }
+                detailText(attempt)?.let { Caption(it) }
                 val attempts = benchmarks.attempts(workout.type)
                 val previous = previousAttempt(attempts, startedAtMs)
                 val change = changeFrom(attempt, previous)
@@ -311,19 +347,22 @@ private fun IntervalsPanel(
 ) {
     val work = workout.steps.filter { it.kind == StepKind.WORK }
     if (work.isEmpty()) return
+    val showHeart = work.any { it.maxHeartRate != null }
+    val weights = if (showHeart) HEART_INTERVAL_WEIGHTS else INTERVAL_WEIGHTS
     val title = if (workout.plannedWorkSteps == 1) "Main part" else "Intervals"
     Panel(title, modifier) {
         Column {
             TableRow {
-                HeaderCell("#", 0.45f, TextAlign.Start)
-                HeaderCell("Target", 1.1f)
-                HeaderCell("Avg", 1.1f)
-                HeaderCell("SPM", 0.7f)
-                HeaderCell("Channel", 0.8f)
+                HeaderCell("#", weights[0], TextAlign.Start)
+                HeaderCell("Target", weights[1])
+                HeaderCell("Avg", weights[2])
+                HeaderCell("SPM", weights[3])
+                HeaderCell("Channel", weights[4])
+                if (showHeart) HeaderCell("Heart", weights[5])
             }
             work.forEachIndexed { index, step ->
                 HorizontalDivider(color = palette.line.copy(alpha = 0.5f))
-                IntervalRow(index + 1, step, guideBy)
+                IntervalRow(index + 1, step, guideBy, weights)
             }
         }
     }
@@ -334,6 +373,7 @@ private fun IntervalRow(
     number: Int,
     step: StepRecord,
     guideBy: GuideBy,
+    weights: List<Float>,
 ) {
     val target =
         when {
@@ -344,11 +384,14 @@ private fun IntervalRow(
     val actual = if (guideBy == GuideBy.POWER) "${formatInt(step.avgWatts)} W" else paceText(stepPace(step))
     val share = step.inChannel?.let { "${(it * 100).roundToInt()}%" } ?: DASH
     TableRow(Modifier.alpha(if (step.complete) 1f else 0.5f)) {
-        Cell("$number", 0.45f, palette.muted, TextAlign.Start)
-        Cell(target, 1.1f)
-        Cell(actual, 1.1f)
-        Cell(if (step.avgSpm > 0.0) formatDecimal(step.avgSpm) else "–", 0.7f, palette.rate)
-        Cell(share, 0.8f)
+        Cell("$number", weights[0], palette.muted, TextAlign.Start)
+        Cell(target, weights[1])
+        Cell(actual, weights[2])
+        Cell(if (step.avgSpm > 0.0) formatDecimal(step.avgSpm) else "–", weights[3], palette.rate)
+        Cell(share, weights[4])
+        if (weights.size > 5) {
+            Cell(step.maxHeartRate?.toString() ?: DASH, weights[5], palette.alert)
+        }
     }
 }
 
@@ -625,6 +668,8 @@ private fun FinishGauge(
 
 private const val BADGE_DEGREES = 13f
 private const val DASH = "–"
+private val INTERVAL_WEIGHTS = listOf(0.45f, 1.1f, 1.1f, 0.7f, 0.8f)
+private val HEART_INTERVAL_WEIGHTS = listOf(0.4f, 1.05f, 1.05f, 0.65f, 0.85f, 0.65f)
 
 /** Moves badges that would overlap clockwise, keeping their order. */
 internal fun spread(degrees: List<Float>): List<Float> {

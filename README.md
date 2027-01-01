@@ -16,7 +16,9 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 - Guided workouts take a distance or time goal that includes warm-up and cooldown, and fill it with a steady piece, rate
   ladder, 500 m repeats, pyramid, sprints or a surprise mix. Beside the gauge, lanes to keep each stroke in or a race against a
   pace boat guide through each interval. Targets adapt to the last sessions, the last workout of each type and how hard it
-  felt, and can be changed before starting or, if wanted, adjust while rowing.
+  felt, and can be changed before starting or, if wanted, adjust while rowing. With a heart rate signal, rests between
+  500 m repeats and pyramid pieces end once recovered and stretch while heart rate stays high; the cooldown makes up the
+  difference to the goal. When no effort was given for a held workout, heart rate also tunes the next targets.
 - Two fitness tests, the 12 minute Cooper test and a step test, keep all their results to compare over time.
 - Shows and saves heart rate from a Garmin watch or an ANT+ heart rate strap while rowing.
 
