@@ -62,13 +62,7 @@ fun GuidedGauge(
             finished -> palette.distance
             else -> stepColor(state.step, palette)
         }
-    val ringColor =
-        when {
-            finished || countdown != null -> baseColor
-            state.zone == Zone.LOW -> palette.rate
-            state.zone == Zone.HIGH -> palette.alert
-            else -> baseColor
-        }
+    val ringColor = guideRingColor(state, palette)
     val rateColor =
         when {
             finished || countdown != null -> {
@@ -216,6 +210,19 @@ internal fun stepColor(
     step: Step,
     palette: Palette,
 ): Color = if (step.kind == StepKind.WORK) palette.power else palette.accent
+
+/** The colour of the gauge ring, which also colours the rower's boat. */
+internal fun guideRingColor(
+    state: GuideState,
+    palette: Palette,
+): Color =
+    when {
+        state.countdown != null -> palette.pace
+        state.finished -> palette.distance
+        state.zone == Zone.LOW -> palette.rate
+        state.zone == Zone.HIGH -> palette.alert
+        else -> stepColor(state.step, palette)
+    }
 
 private fun zoneColor(
     zone: Zone,

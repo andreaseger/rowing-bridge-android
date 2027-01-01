@@ -53,6 +53,7 @@ internal fun testState(
     finished: Boolean = false,
     secondsSinceFinish: Double = 0.0,
     timeSec: Double = 10.0,
+    distanceM: Double = 0.0,
     canSkip: Boolean = false,
     adjustedPercent: Int = 0,
 ) = GuideState(
@@ -76,6 +77,7 @@ internal fun testState(
     finished = finished,
     secondsSinceFinish = secondsSinceFinish,
     timeSec = timeSec,
+    distanceM = distanceM,
     workout = workout,
     canSkip = canSkip,
     adjustedPercent = adjustedPercent,

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.a6.rowingbridge.GoalKind
 import io.a6.rowingbridge.GuideBy
+import io.a6.rowingbridge.GuideView
 import io.a6.rowingbridge.Phase
 import io.a6.rowingbridge.Planning
 import io.a6.rowingbridge.Settings
@@ -693,6 +694,15 @@ private fun TargetsCard(
                     selected = settings.guideBy,
                     label = { if (it == GuideBy.PACE) "Pace" else "Power" },
                     onSelect = { guide -> onSettings { it.copy(guideBy = guide) } },
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Show", style = MaterialTheme.typography.bodyMedium, color = palette.muted)
+                Segments(
+                    options = GuideView.entries,
+                    selected = settings.guideView,
+                    label = { if (it == GuideView.TRACK) "Strokes" else "Pace boat" },
+                    onSelect = { view -> onSettings { it.copy(guideView = view) } },
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -81,6 +81,23 @@ fun linePath(points: Iterable<Offset?>): Path {
     return path
 }
 
+/** Two staggered columns of squares, the finished line of the track and the boats. */
+fun DrawScope.checkeredLine(
+    x: Float,
+    sx: Float,
+    sy: Float,
+    color: Color,
+) {
+    val cell = 10f
+    for (row in 0 until 26) {
+        for (col in 0 until 2) {
+            val left = x + col * cell
+            val top = row * cell * 2 + if (col == 1) cell else 0f
+            drawRect(color, Offset(left * sx, top * sy), Size(cell * sx, cell * sy))
+        }
+    }
+}
+
 /** The next round number that makes a good end of an axis. */
 fun niceCeiling(value: Double): Double {
     if (value <= 0) return 1.0
