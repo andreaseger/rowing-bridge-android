@@ -225,6 +225,17 @@ class BenchmarksTest {
     }
 
     @Test
+    fun `new steps need an old test and sessions to learn from`() {
+        val abilities = Abilities(100.0, 150.0)
+        val old = Benchmarks(stepWatts = listOf(50.0, 70.0))
+        val profile = Profile(sessions = 3)
+        assertEquals(stepTestWatts(abilities), newStepWatts(old, profile, abilities))
+        assertNull(newStepWatts(old, Profile(), abilities))
+        assertNull(newStepWatts(Benchmarks(), profile, abilities))
+        assertNull(newStepWatts(Benchmarks(stepWatts = stepTestWatts(abilities)), profile, abilities))
+    }
+
+    @Test
     fun `completing every step adds steps on top`() {
         val watts = listOf(100.0, 120.0, 140.0)
 

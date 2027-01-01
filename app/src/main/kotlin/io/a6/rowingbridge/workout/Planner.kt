@@ -314,9 +314,10 @@ private fun pyramidPlan(
     fun duration(meters: List<Int>): Double = meters.sumOf(::workSec) + (meters.size - 1) * restSec
 
     val pieces =
-        Planner.PYRAMID_PIECES
-            .firstOrNull { duration(it) <= mainSec }
-            ?: Planner.PYRAMID_PIECES.last()
+        Planner.PYRAMIDS
+            .filter { duration(it) <= mainSec }
+            .maxByOrNull(::duration)
+            ?: Planner.SMALLEST_PYRAMID
     val drafts = mutableListOf<Draft>()
     pieces.forEachIndexed { index, meters ->
         if (index > 0) {
@@ -339,23 +340,34 @@ private fun pyramidPlan(
     return withLeftover(drafts, duration(pieces), mainSec, steady)
 }
 
+private fun pyramids(
+    rungs: Int,
+    first: IntRange,
+): List<List<Int>> =
+    (first step 50).map { meters ->
+        val up = List(rungs) { meters * (it + 1) }
+        up + up.dropLast(1).asReversed()
+    }
+
 private fun pyramidTarget(
     meters: Int,
     interval: Double,
-): Target =
-    when (meters) {
-        250 -> {
-            Target(1.05 * interval, 28)
+): Target {
+    val share =
+        when {
+            meters <= 250 -> 1.05
+            meters <= 500 -> 1.05 - 0.05 * (meters - 250) / 250
+            meters <= 750 -> 1.0 - 0.08 * (meters - 500) / 250
+            else -> (0.92 - 0.04 * (meters - 750) / 250).coerceAtLeast(0.88)
         }
-
-        500 -> {
-            Target(interval, 26)
+    val spm =
+        when {
+            meters <= 375 -> 28
+            meters <= 625 -> 26
+            else -> 24
         }
-
-        else -> {
-            Target(0.92 * interval, 24)
-        }
-    }
+    return Target(share * interval, spm)
+}
 
 private fun sprintsPlan(
     mainSec: Double,
@@ -788,13 +800,12 @@ object Planner {
     const val STEP_TEST_SPM_STEP = 2
     const val STEP_TEST_MAX_SPM = 32
     const val STEP_TEST_WATT_ROUNDING = 5.0
-    val PYRAMID_PIECES =
-        listOf(
-            listOf(250, 500, 750, 500, 250),
-            listOf(250, 500, 250),
-            listOf(250, 250),
-            listOf(250),
-        )
+
+    /** Two to four rungs up and back down, each rung as much longer as the first one is long. */
+    val PYRAMIDS: List<List<Int>> =
+        pyramids(rungs = 2, first = 100..450) + pyramids(rungs = 3, first = 150..350) +
+            pyramids(rungs = 4, first = 200..250)
+    val SMALLEST_PYRAMID = listOf(100, 200, 100)
     val DURATION_PERCENT = 90..125
     val LADDER_PART_SEC = listOf(120, 120, 60)
     val WARM_UP_PARTS = listOf(0.70 to 18, 0.88 to 20, 1.0 to 22)

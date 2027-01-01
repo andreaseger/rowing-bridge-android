@@ -170,6 +170,16 @@ fun stepWatts(
     return watts + List(STEP_TEST_EXTRA_STEPS) { watts.last() + increase * (it + 1) }
 }
 
+/** Fresh steps for who changed since the first test. Null if there is nothing to replace or to learn from. */
+fun newStepWatts(
+    benchmarks: Benchmarks,
+    profile: Profile,
+    abilities: Abilities,
+): List<Double>? {
+    if (benchmarks.stepWatts == null || profile.sessions == 0) return null
+    return stepTestWatts(abilities).takeIf { it != stepWatts(benchmarks, abilities) }
+}
+
 private const val STEP_TEST_EXTRA_STEPS = 2
 private const val COOPER_NEXT_PERCENT = 1.02
 private const val COOPER_DEFAULT_INTERVAL_SHARE = 0.9

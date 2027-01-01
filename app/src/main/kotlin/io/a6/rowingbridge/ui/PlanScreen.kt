@@ -406,7 +406,7 @@ internal val WorkoutType.tagline: String
             WorkoutType.STEADY -> "one even piece"
             WorkoutType.RATE_LADDER -> "20, 22, 24 spm"
             WorkoutType.REPEATS_500 -> "hard, then easy"
-            WorkoutType.PYRAMID -> "up and back down"
+            WorkoutType.PYRAMID -> "longer, then shorter again"
             WorkoutType.SPRINTS -> "30 s hard, 30 s easy"
             WorkoutType.SURPRISE -> "tap again to shuffle"
             WorkoutType.COOPER -> "12 minutes, as far as you can"
@@ -613,6 +613,9 @@ internal fun PlanCard(
                 Amount("Main part", mainText)
                 Amount("Cooldown", amountText(cooldown, workout.goal))
             }
+            explanation(workout.type, main)?.let { text ->
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.muted)
+            }
         }
     }
 }
@@ -656,6 +659,47 @@ private fun pyramidText(steps: List<StepEstimate>): String {
     val lowText = formatMeters(lowest.toDouble())
     val highText = formatMeters(highest.toDouble())
     return if (lowest == highest) "$lowText m" else "$lowText$DASH$highText m"
+}
+
+/** What to expect from the main part, or null for the tests, which have their own page. */
+private fun explanation(
+    type: WorkoutType,
+    main: List<StepEstimate>,
+): String? {
+    val text =
+        when (type) {
+            WorkoutType.STEADY -> {
+                "One even piece at a pace you can keep up."
+            }
+
+            WorkoutType.RATE_LADDER -> {
+                "The stroke rate climbs step by step: 20, 22, then 24 spm."
+            }
+
+            WorkoutType.REPEATS_500 -> {
+                "500 m hard, then easy until the next one."
+            }
+
+            WorkoutType.PYRAMID -> {
+                val pieces = main.filter { it.kind == StepKind.WORK }.map { formatMeters(it.distanceM) }
+                "${pieces.joinToString(", ")} m. The longer the piece, the slower you row it."
+            }
+
+            WorkoutType.SPRINTS -> {
+                "Very short and very hard, with just as long to recover."
+            }
+
+            WorkoutType.SURPRISE -> {
+                return "A random mix. Tap its card again for another one."
+            }
+
+            WorkoutType.COOPER, WorkoutType.STEP_TEST -> {
+                return null
+            }
+        }
+    val steadySec = main.filter { it.kind == StepKind.STEADY }.sumOf { it.durationSec }
+    if (steadySec == 0.0) return text
+    return "Starts with ${(steadySec / 60.0).roundToInt()} min steady to fill your goal. $text"
 }
 
 private fun sprintsText(steps: List<StepEstimate>): String {
@@ -760,6 +804,9 @@ private fun TargetsCard(
         }
     val label = if (intervals(type)) "Intervals at" else "Steady at"
     val adjustment = planning.adjustment(type)
+    // Plus raises the number shown first. A higher pace is slower, so it makes the workout easier.
+    val plus = if (settings.guideBy == GuideBy.PACE) -Planning.ADJUST_STEP else Planning.ADJUST_STEP
+    val range = Planning.MIN_ADJUST..Planning.MAX_ADJUST
 
     fun changeAdjustment(delta: Int) {
         onSettings { settings ->
@@ -793,7 +840,7 @@ private fun TargetsCard(
                 Segments(
                     options = GuideView.entries,
                     selected = settings.guideView,
-                    label = { if (it == GuideView.TRACK) "Strokes" else "Pace boat" },
+                    label = { if (it == GuideView.TRACK) "Lanes" else "Pace boat" },
                     onSelect = { view -> onSettings { it.copy(guideView = view) } },
                 )
             }
@@ -805,9 +852,9 @@ private fun TargetsCard(
                     color = palette.ink,
                 )
                 IconButton(
-                    onClick = { changeAdjustment(-Planning.ADJUST_STEP) },
-                    enabled = adjustment > Planning.MIN_ADJUST,
-                    modifier = Modifier.semantics { contentDescription = "Easier" },
+                    onClick = { changeAdjustment(-plus) },
+                    enabled = if (plus < 0) adjustment < range.last else adjustment > range.first,
+                    modifier = Modifier.semantics { contentDescription = if (plus < 0) "Faster" else "Less power" },
                 ) {
                     Text(
                         "−",
@@ -823,9 +870,9 @@ private fun TargetsCard(
                     maxLines = 1,
                 )
                 IconButton(
-                    onClick = { changeAdjustment(Planning.ADJUST_STEP) },
-                    enabled = adjustment < Planning.MAX_ADJUST,
-                    modifier = Modifier.semantics { contentDescription = "Harder" },
+                    onClick = { changeAdjustment(plus) },
+                    enabled = if (plus < 0) adjustment > range.first else adjustment < range.last,
+                    modifier = Modifier.semantics { contentDescription = if (plus < 0) "Slower" else "More power" },
                 ) {
                     Text(
                         "+",

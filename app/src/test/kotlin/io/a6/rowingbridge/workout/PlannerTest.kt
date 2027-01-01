@@ -187,26 +187,33 @@ class PlannerTest {
     }
 
     @Test
-    fun `pyramid uses the symmetric pieces and steady filler when there is room`() {
-        val workout = plan(WorkoutType.PYRAMID, Goal.Time(45 * 60), Abilities(150.0, 220.0))
+    fun `pyramid pieces get longer and slower and then mirror back`() {
+        val workout = plan(WorkoutType.PYRAMID, Goal.Time(60 * 60), Abilities(150.0, 220.0))
         val work = workout.steps.filter { it.kind == StepKind.WORK }
-        assertEquals(listOf(250.0, 500.0, 750.0, 500.0, 250.0), work.map { (it.end as StepEnd.Distance).meters })
-        assertEquals(listOf(28, 26, 24, 26, 28), work.map { it.target.spm })
-        assertEquals(1.05 * 220.0, work[0].target.watts, 1e-9)
-        assertEquals(220.0, work[1].target.watts, 1e-9)
-        assertEquals(0.92 * 220.0, work[2].target.watts, 1e-9)
+        assertEquals(
+            listOf(250.0, 500.0, 750.0, 1000.0, 750.0, 500.0, 250.0),
+            work.map { (it.end as StepEnd.Distance).meters },
+        )
+        assertEquals(listOf(28, 26, 24, 24, 24, 26, 28), work.map { it.target.spm })
+        listOf(1.05, 1.0, 0.92, 0.88).forEachIndexed { index, share ->
+            assertEquals(share * 220.0, work[index].target.watts, 1e-9)
+        }
         val rests = workout.steps.filter { it.kind == StepKind.EASY }
-        assertEquals(4, rests.size)
+        assertEquals(6, rests.size)
         assertTrue(rests.all { (it.end as StepEnd.Distance).meters == 200.0 })
         assertTrue(workout.steps.any { it.kind == StepKind.STEADY })
     }
 
     @Test
-    fun `pyramid shrinks to a shorter symmetric shape for a short goal`() {
-        val workout = plan(WorkoutType.PYRAMID, Goal.Time(10 * 60), Abilities(150.0, 220.0))
-        val distances = workout.steps.filter { it.kind == StepKind.WORK }.map { (it.end as StepEnd.Distance).meters }
-        assertEquals(distances, distances.reversed())
-        assertTrue(distances.none { it > 500.0 })
+    fun `pyramid grows with the goal instead of starting with a steady block`() {
+        val goals = (10..40 step 5).map { Goal.Time(it * 60) } + (3_000..8_000 step 500).map { Goal.Distance(it) }
+        for (goal in goals) {
+            val steps = plan(WorkoutType.PYRAMID, goal, Abilities(110.0, 150.0)).steps
+            val distances = steps.filter { it.kind == StepKind.WORK }.map { (it.end as StepEnd.Distance).meters }
+            assertEquals("$goal", distances, distances.reversed())
+            assertTrue("$goal $distances", distances.size >= 3)
+            assertTrue("$goal $distances", steps.none { it.kind == StepKind.STEADY })
+        }
     }
 
     @Test
