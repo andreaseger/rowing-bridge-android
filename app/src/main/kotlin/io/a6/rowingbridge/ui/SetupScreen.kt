@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.a6.rowingbridge.AntStatus
 import io.a6.rowingbridge.BuildConfig
+import io.a6.rowingbridge.KnownRower
 import io.a6.rowingbridge.Phase
 import io.a6.rowingbridge.R
 import io.a6.rowingbridge.Settings
@@ -56,6 +57,7 @@ import io.a6.rowingbridge.ThemeMode
 import io.a6.rowingbridge.rower.BluetoothFinder
 import io.a6.rowingbridge.rower.FoundRower
 import io.a6.rowingbridge.session.formatPaceShort
+import io.a6.rowingbridge.workout.Workout
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
 
@@ -68,12 +70,12 @@ fun SetupScreen(
     nearbyRowers: () -> Flow<List<FoundRower>>,
     onSettings: ((Settings) -> Settings) -> Unit,
     onAllowStick: () -> Unit,
-    onStart: (FoundRower?) -> Unit,
+    onStart: (FoundRower?, Workout?) -> Unit,
     onCancel: () -> Unit,
+    onPlan: () -> Unit,
 ) {
-    var picking by rememberSaveable { mutableStateOf(false) }
     var editingAnt by rememberSaveable { mutableStateOf(false) }
-    val withBluetooth = rememberBluetoothAccess(bluetooth)
+    val starter = rememberStartAction(bluetooth, settings.rower, nearbyRowers, onStart = onStart)
     val connecting = phase as? Phase.Connecting
 
     val connect = @Composable { modifier: Modifier ->
@@ -82,7 +84,7 @@ fun SetupScreen(
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
                 Text("Version ${BuildConfig.VERSION_NAME}", color = palette.muted)
             }
-            RowerCard(settings, enabled = connecting == null, onChoose = { withBluetooth { picking = true } })
+            RowerCard(settings, enabled = connecting == null, onChoose = starter.choose)
             AntCard(ant, settings.ant.hasNetworkKey, onAllowStick, onSettings = { editingAnt = true })
             if (connecting != null) {
                 ConnectingCard(connecting, onCancel)
@@ -90,10 +92,15 @@ fun SetupScreen(
                 val error = (phase as? Phase.Setup)?.error
                 if (error != null) Text(error, color = palette.alert)
                 Button(
-                    onClick = { withBluetooth { if (settings.rower == null) picking = true else onStart(null) } },
+                    onClick = starter.start,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
                     shape = MaterialTheme.shapes.large,
                 ) { Text("Start rowing", style = MaterialTheme.typography.titleLarge) }
+                OutlinedButton(
+                    onClick = onPlan,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) { Text("Guided workout", style = MaterialTheme.typography.titleLarge) }
             }
         }
     }
@@ -123,16 +130,6 @@ fun SetupScreen(
     }
 
     BackHandler(enabled = connecting != null, onBack = onCancel)
-    if (picking) {
-        RowerPicker(
-            nearbyRowers,
-            onPick = {
-                picking = false
-                onStart(it)
-            },
-            onDismiss = { picking = false },
-        )
-    }
     if (editingAnt) {
         AntSettings(
             settings.ant,
@@ -217,8 +214,39 @@ private fun AntCard(
     }
 }
 
+internal class StartAction(
+    val start: () -> Unit,
+    val choose: () -> Unit,
+)
+
 @Composable
-private fun ConnectingCard(
+internal fun rememberStartAction(
+    bluetooth: BluetoothFinder,
+    rower: KnownRower?,
+    nearbyRowers: () -> Flow<List<FoundRower>>,
+    workout: Workout? = null,
+    onStart: (FoundRower?, Workout?) -> Unit,
+): StartAction {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val withBluetooth = rememberBluetoothAccess(bluetooth)
+    if (picking) {
+        RowerPicker(
+            nearbyRowers,
+            onPick = {
+                picking = false
+                onStart(it, workout)
+            },
+            onDismiss = { picking = false },
+        )
+    }
+    return StartAction(
+        start = { withBluetooth { if (rower == null) picking = true else onStart(null, workout) } },
+        choose = { withBluetooth { picking = true } },
+    )
+}
+
+@Composable
+internal fun ConnectingCard(
     connecting: Phase.Connecting,
     onCancel: () -> Unit,
 ) = Card(colors = CardDefaults.cardColors(containerColor = palette.panel)) {
@@ -297,13 +325,13 @@ private fun SpmSlider(
 )
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     text: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) = Row(
-    Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
