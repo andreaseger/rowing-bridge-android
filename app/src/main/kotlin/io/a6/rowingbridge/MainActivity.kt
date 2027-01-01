@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -16,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.a6.rowingbridge.ui.FinishScreen
 import io.a6.rowingbridge.ui.GuidedScreen
 import io.a6.rowingbridge.ui.LiveScreen
+import io.a6.rowingbridge.ui.PlanScreen
 import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.ui.SetupScreen
 import io.a6.rowingbridge.ui.palette
@@ -46,6 +50,11 @@ class MainActivity : ComponentActivity() {
         val settings by app.settings.settings.collectAsStateWithLifecycle()
         val phase by bridge.phase.collectAsStateWithLifecycle()
         val ant by bridge.ant.collectAsStateWithLifecycle()
+        val profile by app.profile.collectAsStateWithLifecycle()
+        var planning by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(phase) {
+            if (phase is Phase.Live) planning = false
+        }
 
         RowingBridgeTheme(settings.theme) {
             SystemBars(
@@ -55,17 +64,32 @@ class MainActivity : ComponentActivity() {
             )
             when (val current = phase) {
                 is Phase.Setup, is Phase.Connecting -> {
-                    SetupScreen(
-                        phase = current,
-                        settings = settings,
-                        ant = ant,
-                        bluetooth = app.bluetooth,
-                        nearbyRowers = bridge::nearbyRowers,
-                        onSettings = app.settings::update,
-                        onAllowStick = app.usb::requestPermission,
-                        onStart = { picked -> bridge.start(picked) },
-                        onCancel = bridge::stop,
-                    )
+                    if (planning) {
+                        PlanScreen(
+                            phase = current,
+                            settings = settings,
+                            profile = profile,
+                            bluetooth = app.bluetooth,
+                            nearbyRowers = bridge::nearbyRowers,
+                            onSettings = app.settings::update,
+                            onStart = bridge::start,
+                            onCancel = bridge::stop,
+                            onBack = { planning = false },
+                        )
+                    } else {
+                        SetupScreen(
+                            phase = current,
+                            settings = settings,
+                            ant = ant,
+                            bluetooth = app.bluetooth,
+                            nearbyRowers = bridge::nearbyRowers,
+                            onSettings = app.settings::update,
+                            onAllowStick = app.usb::requestPermission,
+                            onStart = bridge::start,
+                            onCancel = bridge::stop,
+                            onPlan = { planning = true },
+                        )
+                    }
                 }
 
                 Phase.Live -> {

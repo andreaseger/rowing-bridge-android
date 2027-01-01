@@ -3,13 +3,36 @@ package io.a6.rowingbridge
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.a6.rowingbridge.ant.AntConfig
+import io.a6.rowingbridge.workout.WorkoutType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+enum class GoalKind { DISTANCE, TIME }
+
 enum class GuideBy { PACE, POWER }
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+data class Planning(
+    val goalKind: GoalKind = GoalKind.DISTANCE,
+    val distanceM: Int = DEFAULT_DISTANCE_M,
+    val timeMin: Int = DEFAULT_TIME_MIN,
+    val type: WorkoutType = WorkoutType.STEADY,
+    val adjustments: Map<WorkoutType, Int> = emptyMap(),
+) {
+    fun adjustment(type: WorkoutType): Int = (adjustments[type] ?: 0).coerceIn(MIN_ADJUST, MAX_ADJUST)
+
+    companion object {
+        const val DEFAULT_DISTANCE_M = 5_000
+        const val DEFAULT_TIME_MIN = 20
+        const val DISTANCE_STEP_M = 500
+        const val TIME_STEP_MIN = 5
+        const val MIN_ADJUST = -30
+        const val MAX_ADJUST = 30
+        const val ADJUST_STEP = 3
+    }
+}
 
 /** The rower that is connected to without asking. */
 data class KnownRower(
@@ -47,6 +70,7 @@ data class Settings(
     val targets: Targets = Targets(),
     val ant: AntConfig = AntConfig(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val planning: Planning = Planning(),
     val guideBy: GuideBy = GuideBy.PACE,
     val beeps: Boolean = true,
 ) {
@@ -95,7 +119,24 @@ class SettingsStore(
                                 ?: default.ant.networkKey,
                     ),
                 theme = getString("theme", null)?.let(ThemeMode::valueOf) ?: default.theme,
-                guideBy = getString("guide.by", null)?.let(GuideBy::valueOf) ?: default.guideBy,
+                planning =
+                    Planning(
+                        goalKind =
+                            getString("planning.goal", null)?.let(GoalKind::valueOf)
+                                ?: default.planning.goalKind,
+                        distanceM = getInt("planning.distance", default.planning.distanceM),
+                        timeMin = getInt("planning.time", default.planning.timeMin),
+                        type =
+                            getString("planning.type", null)?.let(WorkoutType::valueOf)
+                                ?: default.planning.type,
+                        adjustments =
+                            WorkoutType.entries
+                                .associateWith { type ->
+                                    getInt("planning.adjust.${type.name}", 0)
+                                        .coerceIn(Planning.MIN_ADJUST, Planning.MAX_ADJUST)
+                                }.filterValues { it != 0 },
+                    ),
+                guideBy = getString("guideBy", null)?.let(GuideBy::valueOf) ?: default.guideBy,
                 beeps = getBoolean("beeps", default.beeps),
             )
         }
@@ -119,7 +160,14 @@ class SettingsStore(
             putInt("ant.swSupplemental", settings.ant.swSupplemental)
             putString("ant.key", settings.ant.networkKey.takeIf { it != AntConfig.BUILT_IN_KEY })
             putString("theme", settings.theme.name)
-            putString("guide.by", settings.guideBy.name)
+            putString("planning.goal", settings.planning.goalKind.name)
+            putInt("planning.distance", settings.planning.distanceM)
+            putInt("planning.time", settings.planning.timeMin)
+            putString("planning.type", settings.planning.type.name)
+            WorkoutType.entries.forEach { type ->
+                putInt("planning.adjust.${type.name}", settings.planning.adjustment(type))
+            }
+            putString("guideBy", settings.guideBy.name)
             putBoolean("beeps", settings.beeps)
         }
 }

@@ -8,10 +8,16 @@ import io.a6.rowingbridge.rower.withSimulation
 import io.a6.rowingbridge.session.SavedSession
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionStore
+import io.a6.rowingbridge.workout.PROFILE_SESSIONS
+import io.a6.rowingbridge.workout.Profile
+import io.a6.rowingbridge.workout.learnProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -22,6 +28,9 @@ class App : Application() {
     val bluetooth by lazy { BluetoothFinder(this) }
     private val store by lazy { SessionStore(File(filesDir, "sessions")) }
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val profileState = MutableStateFlow(Profile())
+    val profile: StateFlow<Profile> = profileState.asStateFlow()
+
     val bridge by lazy {
         Bridge(
             scope = MainScope(),
@@ -33,6 +42,11 @@ class App : Application() {
             keepAlive = { BridgeService.setRunning(this, it) },
             saveSession = ::saveSession,
         )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        storeScope.launch { updateProfile() }
     }
 
     fun setEffort(
@@ -52,10 +66,15 @@ class App : Application() {
         storeScope.launch {
             try {
                 store.save(SavedSession(result))
+                updateProfile()
             } catch (e: IOException) {
                 Log.w(TAG, "Could not save session", e)
             }
         }
+    }
+
+    private fun updateProfile() {
+        profileState.value = learnProfile(store.load(limit = PROFILE_SESSIONS))
     }
 
     private companion object {
