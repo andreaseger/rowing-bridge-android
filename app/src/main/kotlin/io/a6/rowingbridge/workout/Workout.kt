@@ -1,0 +1,68 @@
+package io.a6.rowingbridge.workout
+
+enum class StepKind { WARM_UP, WORK, STEADY, EASY, COOLDOWN }
+
+sealed interface StepEnd {
+    data class Distance(
+        val meters: Double,
+    ) : StepEnd
+
+    data class Time(
+        val seconds: Double,
+    ) : StepEnd
+
+    /** Until the whole workout reaches its goal, but at least [minSeconds] into the step. */
+    data class Goal(
+        val minSeconds: Double,
+    ) : StepEnd
+}
+
+data class Target(
+    val watts: Double,
+    val spm: Int,
+)
+
+enum class Measure { POWER, RATE }
+
+data class Step(
+    val kind: StepKind,
+    val end: StepEnd,
+    val target: Target,
+    val judgedBy: Measure = Measure.POWER,
+)
+
+sealed interface Goal {
+    data class Distance(
+        val meters: Int,
+    ) : Goal
+
+    data class Time(
+        val seconds: Int,
+    ) : Goal
+}
+
+enum class WorkoutType { STEADY, RATE_LADDER, REPEATS_500 }
+
+data class Workout(
+    val type: WorkoutType,
+    val goal: Goal,
+    val steps: List<Step>,
+)
+
+private const val WATTS_PER_PACE_CUBE = 2.8
+private const val PACE_METERS = 500.0
+
+/** Seconds per 500 m for [watts]. */
+fun wattsToPace(watts: Double): Double =
+    if (watts <= 0) {
+        Double.POSITIVE_INFINITY
+    } else {
+        PACE_METERS * Math.cbrt(WATTS_PER_PACE_CUBE / watts)
+    }
+
+fun paceToWatts(pace: Double): Double =
+    if (pace <= 0) {
+        Double.POSITIVE_INFINITY
+    } else {
+        WATTS_PER_PACE_CUBE / Math.pow(pace / PACE_METERS, 3.0)
+    }

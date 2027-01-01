@@ -1,0 +1,792 @@
+package io.a6.rowingbridge.workout
+
+import io.a6.rowingbridge.Zone
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+data class Reading(
+    val timeSec: Double,
+    val distanceM: Double,
+    val strokes: Int,
+    val watts: Double,
+    val spm: Double,
+    val heartRate: Int? = null,
+)
+
+sealed interface Remaining {
+    data class Meters(
+        val value: Double,
+    ) : Remaining
+
+    data class Seconds(
+        val value: Double,
+    ) : Remaining
+}
+
+data class StepProgress(
+    val startSec: Double? = null,
+    val startM: Double? = null,
+    val endSec: Double? = null,
+    val endM: Double? = null,
+    val score: Double? = null,
+)
+
+enum class Cue { BUILD, HOLD, PUSH, EASE, EASY, DONE }
+
+data class GuidedStroke(
+    val timeSec: Double,
+    val watts: Double,
+    val spm: Double,
+    val stepIndex: Int,
+    val zone: Zone,
+)
+
+data class GuideState(
+    val stepIndex: Int,
+    val step: Step,
+    val next: Step?,
+    val interval: Int,
+    val intervals: Int,
+    val steps: List<StepProgress>,
+    val remaining: Remaining,
+    val progress: Double,
+    val secondsToNext: Double,
+    val secondsToGoal: Double,
+    val countdown: Int?,
+    val zone: Zone,
+    val cue: Cue,
+    val streak: Int,
+    val score: Double?,
+    val strokes: List<GuidedStroke>,
+    val nudge: Nudge?,
+    val finished: Boolean,
+    val secondsSinceFinish: Double,
+)
+
+class WorkoutEngine(
+    val workout: Workout,
+) {
+    private val steps = workout.steps
+    private val intervals = steps.count { it.kind == StepKind.WORK }
+    private val stepStates = List(steps.size) { StepState() }
+    private val positions = ArrayDeque<Position>()
+    private val recentStrokes = ArrayDeque<GuidedStroke>()
+
+    private var started = false
+    private var stepIndex = 0
+    private var finished = false
+    private var finishTime = 0.0
+    private var lastTime = 0.0
+    private var lastDistance = 0.0
+    private var lastStrokes = 0
+    private var lastStrokeTime = 0.0
+    private var pending: PendingStroke? = null
+
+    private var judgedWork = 0
+    private var inChannelWork = 0
+    private var streak = 0
+
+    private var countdownStepIndex: Int? = null
+    private var countdownValue: Int? = null
+
+    private var nudgeNumber = 0
+    private var activeNudge: ActiveNudge? = null
+
+    fun update(reading: Reading): GuideState {
+        if (!started) {
+            start(reading)
+        } else {
+            val time = max(reading.timeSec, lastTime)
+            val distance = max(reading.distanceM, lastDistance)
+            advanceSteps(lastTime, lastDistance, time, distance)
+            processStrokes(reading)
+            lastTime = time
+            lastDistance = distance
+            recordPosition(time, distance)
+        }
+        return state(reading)
+    }
+
+    private fun start(reading: Reading) {
+        started = true
+        stepIndex = 0
+        val state = stepStates[0]
+        state.startSec = reading.timeSec
+        state.startM = reading.distanceM
+        lastTime = reading.timeSec
+        lastDistance = reading.distanceM
+        lastStrokes = reading.strokes
+        lastStrokeTime = reading.timeSec
+        if (reading.strokes > 0) {
+            pending = PendingStroke(reading.timeSec, reading.watts, reading.spm, 0)
+        }
+        recordPosition(reading.timeSec, reading.distanceM)
+    }
+
+    private fun advanceSteps(
+        fromTime: Double,
+        fromDistance: Double,
+        toTime: Double,
+        toDistance: Double,
+    ) {
+        var cursor = 0.0
+        var guard = 0
+        while (!finished && guard <= steps.size) {
+            guard++
+            val fraction = boundaryFraction(stepIndex, fromTime, fromDistance, toTime, toDistance, cursor) ?: break
+            val boundary = fraction.coerceIn(cursor, 1.0)
+            val time = fromTime + boundary * (toTime - fromTime)
+            val distance = fromDistance + boundary * (toDistance - fromDistance)
+            val state = stepStates[stepIndex]
+            state.endSec = time
+            state.endM = distance
+            if (stepIndex == steps.lastIndex) {
+                finished = true
+                finishTime = time
+                break
+            }
+            stepIndex++
+            val next = stepStates[stepIndex]
+            next.startSec = time
+            next.startM = distance
+            cursor = boundary
+        }
+    }
+
+    private fun boundaryFraction(
+        index: Int,
+        fromTime: Double,
+        fromDistance: Double,
+        toTime: Double,
+        toDistance: Double,
+        cursor: Double,
+    ): Double? {
+        val state = stepStates[index]
+        val end = steps[index].end
+        return when (end) {
+            is StepEnd.Distance -> {
+                val threshold = (state.startM ?: fromDistance) + end.meters
+                if (toDistance < threshold) {
+                    null
+                } else {
+                    max(cursor, distanceFraction(threshold, fromDistance, toDistance, cursor))
+                }
+            }
+
+            is StepEnd.Time -> {
+                val threshold = (state.startSec ?: fromTime) + end.seconds
+                if (toTime < threshold) {
+                    null
+                } else {
+                    max(cursor, timeFraction(threshold, fromTime, toTime, cursor))
+                }
+            }
+
+            is StepEnd.Goal -> {
+                val goalFraction =
+                    when (val goal = workout.goal) {
+                        is Goal.Distance -> {
+                            if (toDistance >= goal.meters) {
+                                distanceFraction(goal.meters.toDouble(), fromDistance, toDistance, cursor)
+                            } else {
+                                null
+                            }
+                        }
+
+                        is Goal.Time -> {
+                            if (toTime >= goal.seconds) {
+                                timeFraction(goal.seconds.toDouble(), fromTime, toTime, cursor)
+                            } else {
+                                null
+                            }
+                        }
+                    } ?: return null
+                val minThreshold = (state.startSec ?: fromTime) + end.minSeconds
+                val minFraction =
+                    if (toTime >= minThreshold) {
+                        timeFraction(minThreshold, fromTime, toTime, cursor)
+                    } else {
+                        return null
+                    }
+                max(cursor, max(goalFraction, minFraction))
+            }
+        }
+    }
+
+    private fun distanceFraction(
+        threshold: Double,
+        from: Double,
+        to: Double,
+        fallback: Double,
+    ): Double = if (to > from) (threshold - from) / (to - from) else fallback
+
+    private fun timeFraction(
+        threshold: Double,
+        from: Double,
+        to: Double,
+        fallback: Double,
+    ): Double = if (to > from) (threshold - from) / (to - from) else fallback
+
+    private fun processStrokes(reading: Reading) {
+        if (reading.strokes > lastStrokes) {
+            pending?.let(::finishStroke)
+            pending = PendingStroke(reading.timeSec, reading.watts, reading.spm, stepIndex)
+            lastStrokeTime = reading.timeSec
+            lastStrokes = reading.strokes
+        } else {
+            pending?.let { stroke ->
+                if (reading.watts > 0) stroke.watts = reading.watts
+                if (reading.spm > 0) stroke.spm = reading.spm
+            }
+        }
+    }
+
+    private fun finishStroke(stroke: PendingStroke) {
+        val step = steps[stroke.stepIndex]
+        val state = stepStates[stroke.stepIndex]
+        val zone = strokeZone(stroke, step, state)
+        val judged = zone != Zone.NONE
+        val afterFinish = finished && stroke.timeSec >= finishTime
+        // Strokes from the grace period would make the average look too low right after it.
+        if (judged) {
+            state.recent.addLast(StrokeValues(stroke.watts, stroke.spm))
+            while (state.recent.size > ZONE_STROKE_COUNT) state.recent.removeFirst()
+        }
+        if (step.kind == StepKind.WORK && judged && !afterFinish) {
+            state.judged++
+            judgedWork++
+            if (zone == Zone.IN) {
+                state.inChannel++
+                inChannelWork++
+                streak++
+            } else {
+                streak = 0
+            }
+        }
+        recentStrokes.addLast(GuidedStroke(stroke.timeSec, stroke.watts, stroke.spm, stroke.stepIndex, zone))
+        while (recentStrokes.size > RECENT_STROKE_COUNT) recentStrokes.removeFirst()
+    }
+
+    private fun strokeZone(
+        stroke: PendingStroke,
+        step: Step,
+        state: StepState,
+    ): Zone {
+        if (finished && stroke.timeSec >= finishTime) return Zone.NONE
+        val start = state.startSec ?: stroke.timeSec
+        val grace = if (step.kind == StepKind.WORK) WORK_GRACE_SEC else OTHER_GRACE_SEC
+        if (stroke.timeSec - start < grace) return Zone.NONE
+        return zoneFor(step, stroke.watts, stroke.spm)
+    }
+
+    private fun zoneFor(
+        step: Step,
+        watts: Double,
+        spm: Double,
+    ): Zone {
+        val target = if (step.judgedBy == Measure.POWER) step.target.watts else step.target.spm.toDouble()
+        val value = if (step.judgedBy == Measure.POWER) watts else spm
+        val tolerance =
+            if (step.judgedBy == Measure.RATE) {
+                RATE_TOLERANCE
+            } else {
+                target * if (step.kind == StepKind.WORK) WORK_POWER_TOLERANCE else OTHER_POWER_TOLERANCE
+            }
+        return when {
+            value < target - tolerance -> if (step.kind == StepKind.WORK) Zone.LOW else Zone.IN
+            value > target + tolerance -> Zone.HIGH
+            else -> Zone.IN
+        }
+    }
+
+    private fun averageZone(
+        step: Step,
+        state: StepState,
+    ): Zone {
+        if (state.recent.isEmpty()) return Zone.NONE
+        val watts = state.recent.sumOf { it.watts } / state.recent.size
+        val spm = state.recent.sumOf { it.spm } / state.recent.size
+        return zoneFor(step, watts, spm)
+    }
+
+    private fun displayedZone(
+        time: Double,
+        step: Step,
+        state: StepState,
+        average: Zone,
+    ): Zone {
+        if (finished) return Zone.NONE
+        val start = state.startSec ?: time
+        val grace = if (step.kind == StepKind.WORK) WORK_GRACE_SEC else OTHER_GRACE_SEC
+        if (time - start < grace) return Zone.NONE
+        if (step.kind == StepKind.WORK && time - lastStrokeTime >= STOP_SEC) return Zone.LOW
+        return average
+    }
+
+    private fun recordPosition(
+        time: Double,
+        distance: Double,
+    ) {
+        positions.addLast(Position(time, distance))
+        while (positions.size > 1 && time - positions.first().time > SPEED_WINDOW_SEC) {
+            positions.removeFirst()
+        }
+    }
+
+    private fun recentSpeed(time: Double): Double? {
+        val first = positions.firstOrNull() ?: return null
+        val last = positions.lastOrNull() ?: return null
+        val span = last.time - first.time
+        if (span <= 0.0) return null
+        val speed = (last.distance - first.distance) / span
+        if (speed <= 0.01) return null
+        return speed
+    }
+
+    private fun targetSpeed(step: Step): Double {
+        val pace = wattsToPace(step.target.watts)
+        return if (pace.isFinite() && pace > 0) 500.0 / pace else FALLBACK_SPEED
+    }
+
+    private fun remainingFor(
+        step: Step,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ): Remaining {
+        if (finished) {
+            return when (step.end) {
+                is StepEnd.Distance -> {
+                    Remaining.Meters(0.0)
+                }
+
+                is StepEnd.Time -> {
+                    Remaining.Seconds(0.0)
+                }
+
+                is StepEnd.Goal -> {
+                    when (workout.goal) {
+                        is Goal.Distance -> Remaining.Meters(0.0)
+                        is Goal.Time -> Remaining.Seconds(0.0)
+                    }
+                }
+            }
+        }
+        return when (val end = step.end) {
+            is StepEnd.Distance -> {
+                Remaining.Meters(
+                    max(0.0, (state.startM ?: distance) + end.meters - distance),
+                )
+            }
+
+            is StepEnd.Time -> {
+                Remaining.Seconds(
+                    max(0.0, (state.startSec ?: time) + end.seconds - time),
+                )
+            }
+
+            is StepEnd.Goal -> {
+                val goalReached =
+                    when (val goal = workout.goal) {
+                        is Goal.Distance -> distance >= goal.meters
+                        is Goal.Time -> time >= goal.seconds
+                    }
+                if (goalReached) {
+                    val elapsed = time - (state.startSec ?: time)
+                    Remaining.Seconds(max(0.0, end.minSeconds - elapsed))
+                } else {
+                    when (val goal = workout.goal) {
+                        is Goal.Distance -> Remaining.Meters(max(0.0, goal.meters - distance))
+                        is Goal.Time -> Remaining.Seconds(max(0.0, goal.seconds - time))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun progressFor(
+        step: Step,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ): Double {
+        if (finished) return 1.0
+        val stepElapsed = time - (state.startSec ?: time)
+        val fraction =
+            when (val end = step.end) {
+                is StepEnd.Distance -> {
+                    val travelled = distance - (state.startM ?: distance)
+                    if (end.meters > 0) travelled / end.meters else 1.0
+                }
+
+                is StepEnd.Time -> {
+                    if (end.seconds > 0) stepElapsed / end.seconds else 1.0
+                }
+
+                is StepEnd.Goal -> {
+                    val stepStartM = state.startM ?: distance
+                    val goalFraction =
+                        when (val goal = workout.goal) {
+                            is Goal.Distance -> {
+                                if (goal.meters > stepStartM) {
+                                    (distance - stepStartM) / (goal.meters - stepStartM)
+                                } else {
+                                    1.0
+                                }
+                            }
+
+                            is Goal.Time -> {
+                                val start = state.startSec ?: time
+                                if (goal.seconds > start) (time - start) / (goal.seconds - start) else 1.0
+                            }
+                        }
+                    val minFraction = if (end.minSeconds > 0) stepElapsed / end.minSeconds else 1.0
+                    min(goalFraction, minFraction)
+                }
+            }
+        return fraction.coerceIn(0.0, 1.0)
+    }
+
+    private fun secondsToNext(
+        step: Step,
+        state: StepState,
+        remaining: Remaining,
+        time: Double,
+        distance: Double,
+    ): Double {
+        if (finished) return 0.0
+        val speed = recentSpeed(time) ?: targetSpeed(step)
+        return when (val end = step.end) {
+            is StepEnd.Distance -> {
+                ((remaining as Remaining.Meters).value / speed).coerceAtLeast(0.0)
+            }
+
+            is StepEnd.Time -> {
+                ((remaining as Remaining.Seconds).value).coerceAtLeast(0.0)
+            }
+
+            is StepEnd.Goal -> {
+                val elapsed = time - (state.startSec ?: time)
+                val minRemaining = max(0.0, end.minSeconds - elapsed)
+                val goalSeconds =
+                    when (val goal = workout.goal) {
+                        is Goal.Distance -> max(0.0, goal.meters - distance) / speed
+                        is Goal.Time -> max(0.0, goal.seconds - time)
+                    }
+                max(goalSeconds, minRemaining)
+            }
+        }
+    }
+
+    private fun secondsToGoal(time: Double): Double {
+        if (finished) return 0.0
+        var remaining = 0.0
+        var projectedTime = time
+        var projectedDistance = lastDistance
+        val currentDistance = lastDistance
+        for (index in stepIndex until steps.size) {
+            val step = steps[index]
+            val state = stepStates[index]
+            val speed = targetSpeed(step)
+            when (val end = step.end) {
+                is StepEnd.Distance -> {
+                    val meters =
+                        if (index == stepIndex) {
+                            max(0.0, (state.startM ?: currentDistance) + end.meters - currentDistance)
+                        } else {
+                            end.meters
+                        }
+                    val duration = meters / speed
+                    remaining += duration
+                    projectedTime += duration
+                    projectedDistance += meters
+                }
+
+                is StepEnd.Time -> {
+                    val seconds =
+                        if (index == stepIndex) {
+                            max(0.0, (state.startSec ?: time) + end.seconds - time)
+                        } else {
+                            end.seconds
+                        }
+                    remaining += seconds
+                    projectedTime += seconds
+                    projectedDistance += seconds * speed
+                }
+
+                is StepEnd.Goal -> {
+                    val stepElapsed = if (index == stepIndex) time - (state.startSec ?: time) else 0.0
+                    val minRemaining = max(0.0, end.minSeconds - stepElapsed)
+                    val goalDuration =
+                        when (val goal = workout.goal) {
+                            is Goal.Distance -> max(0.0, goal.meters - projectedDistance) / speed
+                            is Goal.Time -> max(0.0, goal.seconds - projectedTime)
+                        }
+                    return remaining + max(goalDuration, minRemaining)
+                }
+            }
+        }
+        return remaining
+    }
+
+    private fun updateCountdown(
+        time: Double,
+        secondsToNext: Double,
+    ): Int? {
+        if (finished) {
+            countdownStepIndex = null
+            countdownValue = null
+            return null
+        }
+        val next = steps.getOrNull(stepIndex + 1)
+        if (next?.kind != StepKind.WORK) {
+            countdownStepIndex = null
+            countdownValue = null
+            return null
+        }
+        if (countdownStepIndex != stepIndex) {
+            countdownStepIndex = stepIndex
+            countdownValue = null
+        }
+        val estimate =
+            if (secondsToNext > 0 && secondsToNext.isFinite()) {
+                ceil(secondsToNext).toInt().coerceIn(1, COUNTDOWN_FROM)
+            } else {
+                1
+            }
+        val current = countdownValue
+        if (current == null) {
+            if (secondsToNext <= COUNTDOWN_FROM) countdownValue = estimate
+        } else {
+            countdownValue = min(current, estimate)
+        }
+        return countdownValue
+    }
+
+    private fun updateBelowAndSlipping(
+        state: StepState,
+        averageZone: Zone,
+        displayedZone: Zone,
+        time: Double,
+    ) {
+        if (displayedZone == Zone.IN) state.hadInChannel = true
+        if (averageZone == Zone.LOW && state.lastAverageZone != Zone.LOW && state.hadInChannel) {
+            state.slippingPending = true
+        }
+        if (averageZone != Zone.LOW) state.slippingPending = false
+        state.lastAverageZone = averageZone
+        if (displayedZone == Zone.LOW) {
+            if (state.belowSinceSec == null) state.belowSinceSec = time
+        } else {
+            state.belowSinceSec = null
+        }
+    }
+
+    private fun chooseNudge(
+        state: StepState,
+        step: Step,
+        remaining: Remaining,
+        displayedZone: Zone,
+        averageZone: Zone,
+        stepElapsed: Double,
+        countdown: Int?,
+        time: Double,
+    ): Nudge? {
+        if (finished || step.kind != StepKind.WORK) return null
+        if (stepElapsed < NUDGE_MIN_STEP_ELAPSED_SEC) return null
+        if (displayedZone != Zone.LOW) return null
+        if (countdown != null) return null
+        if (state.nudgeCount >= NUDGE_MAX_PER_STEP) return null
+        val belowFor = state.belowSinceSec?.let { time - it } ?: 0.0
+        val kind =
+            when {
+                belowFor > JUST_FINISH_SEC -> {
+                    if (state.justFinishGiven) return null else NudgeKind.JUST_FINISH
+                }
+
+                !state.lastPushGiven && nearEnd(remaining) -> {
+                    NudgeKind.LAST_PUSH
+                }
+
+                averageZone == Zone.LOW && state.slippingPending -> {
+                    NudgeKind.SLIPPING
+                }
+
+                else -> {
+                    null
+                }
+            } ?: return null
+        val minimumGap = if (kind == NudgeKind.LAST_PUSH) LAST_PUSH_GAP_SEC else NUDGE_GAP_SEC
+        val last = state.lastNudgeSec
+        if (last != null && time - last < minimumGap) return null
+        return Nudge(kind, ++nudgeNumber)
+    }
+
+    private fun nearEnd(remaining: Remaining): Boolean =
+        when (remaining) {
+            is Remaining.Meters -> remaining.value <= LAST_PUSH_METERS
+            is Remaining.Seconds -> remaining.value <= LAST_PUSH_SECONDS
+        }
+
+    private fun recordNudge(
+        state: StepState,
+        nudge: Nudge,
+        time: Double,
+    ) {
+        state.nudgeCount++
+        state.lastNudgeSec = time
+        state.slippingPending = false
+        if (nudge.kind == NudgeKind.JUST_FINISH) state.justFinishGiven = true
+        if (nudge.kind == NudgeKind.LAST_PUSH) state.lastPushGiven = true
+        activeNudge = ActiveNudge(nudge, time)
+    }
+
+    private fun cueFor(
+        step: Step,
+        state: StepState,
+        zone: Zone,
+        time: Double,
+    ): Cue {
+        if (finished) return Cue.DONE
+        if (step.kind != StepKind.WORK) return if (zone == Zone.HIGH) Cue.EASE else Cue.EASY
+        if (time - (state.startSec ?: time) < WORK_GRACE_SEC) return Cue.BUILD
+        return when (zone) {
+            Zone.LOW -> Cue.PUSH
+            Zone.HIGH -> Cue.EASE
+            else -> Cue.HOLD
+        }
+    }
+
+    private fun state(reading: Reading): GuideState {
+        val time = lastTime
+        val distance = lastDistance
+        val step = steps[stepIndex]
+        val state = stepStates[stepIndex]
+        val remaining = remainingFor(step, state, time, distance)
+        val averageZone = if (finished) Zone.NONE else averageZone(step, state)
+        val zone = displayedZone(time, step, state, averageZone)
+        updateBelowAndSlipping(state, averageZone, zone, time)
+        val progress = progressFor(step, state, time, distance)
+        val secondsToNext = secondsToNext(step, state, remaining, time, distance)
+        val countdown = updateCountdown(time, secondsToNext)
+        val secondsToGoal = secondsToGoal(time)
+        val stepElapsed = time - (state.startSec ?: time)
+
+        val active = activeNudge
+        if (active != null && time - active.atSec >= NUDGE_SHOW_SEC) activeNudge = null
+        val nudge = chooseNudge(state, step, remaining, zone, averageZone, stepElapsed, countdown, time)
+        if (nudge != null) recordNudge(state, nudge, time)
+        val shownNudge = activeNudge?.takeIf { time - it.atSec < NUDGE_SHOW_SEC }?.nudge
+
+        val interval = if (!finished && step.kind == StepKind.WORK) intervalNumber() else 0
+        val next = if (finished) null else steps.getOrNull(stepIndex + 1)
+        val stepsProgress =
+            steps.indices.map { index ->
+                val item = stepStates[index]
+                val score =
+                    if (steps[index].kind == StepKind.WORK && item.judged > 0) {
+                        item.inChannel.toDouble() / item.judged
+                    } else {
+                        null
+                    }
+                StepProgress(item.startSec, item.startM, item.endSec, item.endM, score)
+            }
+        return GuideState(
+            stepIndex = stepIndex,
+            step = step,
+            next = next,
+            interval = interval,
+            intervals = intervals,
+            steps = stepsProgress,
+            remaining = remaining,
+            progress = progress,
+            secondsToNext = secondsToNext,
+            secondsToGoal = secondsToGoal,
+            countdown = countdown,
+            zone = zone,
+            cue = cueFor(step, state, zone, time),
+            streak = streak,
+            score = if (judgedWork > 0) inChannelWork.toDouble() / judgedWork else null,
+            strokes = visibleStrokes(),
+            nudge = shownNudge,
+            finished = finished,
+            secondsSinceFinish = if (finished) max(0.0, time - finishTime) else 0.0,
+        )
+    }
+
+    private fun visibleStrokes(): List<GuidedStroke> {
+        val strokes =
+            buildList {
+                addAll(recentStrokes)
+                pending?.let { stroke ->
+                    add(GuidedStroke(stroke.timeSec, stroke.watts, stroke.spm, stroke.stepIndex, Zone.NONE))
+                }
+            }
+        return strokes.takeLast(RECENT_STROKE_COUNT)
+    }
+
+    private fun intervalNumber(): Int = steps.take(stepIndex + 1).count { it.kind == StepKind.WORK }
+
+    private class StepState {
+        var startSec: Double? = null
+        var startM: Double? = null
+        var endSec: Double? = null
+        var endM: Double? = null
+        var judged = 0
+        var inChannel = 0
+        val recent = ArrayDeque<StrokeValues>()
+        var hadInChannel = false
+        var slippingPending = false
+        var lastAverageZone = Zone.NONE
+        var belowSinceSec: Double? = null
+        var nudgeCount = 0
+        var lastNudgeSec: Double? = null
+        var justFinishGiven = false
+        var lastPushGiven = false
+    }
+
+    private data class StrokeValues(
+        val watts: Double,
+        val spm: Double,
+    )
+
+    private class PendingStroke(
+        val timeSec: Double,
+        var watts: Double,
+        var spm: Double,
+        val stepIndex: Int,
+    )
+
+    private data class Position(
+        val time: Double,
+        val distance: Double,
+    )
+
+    private data class ActiveNudge(
+        val nudge: Nudge,
+        val atSec: Double,
+    )
+
+    companion object {
+        const val RECENT_STROKE_COUNT = 30
+        const val ZONE_STROKE_COUNT = 3
+        const val WORK_GRACE_SEC = 8.0
+        const val OTHER_GRACE_SEC = 12.0
+        const val STOP_SEC = 6.0
+        const val WORK_POWER_TOLERANCE = 0.07
+        const val OTHER_POWER_TOLERANCE = 0.12
+        const val RATE_TOLERANCE = 1.5
+        const val SPEED_WINDOW_SEC = 5.0
+        const val COUNTDOWN_FROM = 10
+        const val NUDGE_SHOW_SEC = 3.0
+        const val NUDGE_MIN_STEP_ELAPSED_SEC = 15.0
+        const val NUDGE_MAX_PER_STEP = 2
+        const val NUDGE_GAP_SEC = 45.0
+        const val LAST_PUSH_GAP_SEC = 15.0
+        const val LAST_PUSH_METERS = 100.0
+        const val LAST_PUSH_SECONDS = 20.0
+        const val JUST_FINISH_SEC = 30.0
+        private const val FALLBACK_SPEED = 4.0
+    }
+}
