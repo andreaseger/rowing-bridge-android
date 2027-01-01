@@ -58,4 +58,20 @@ class PagesTest {
         assertNull(AntConfig.parseNetworkKey("0123"))
         assertNull(AntConfig.parseNetworkKey("not a network key"))
     }
+
+    @Test
+    fun `finds the 64-bit ANT+ key among the others on Garmin's page`() {
+        fun section(
+            title: String,
+            key: String,
+        ) = """<h4 class="c0116"><strong>The $title key</strong> is shown below:</h4><ul><li>64-bit key systems: """ +
+            """<span>$key</span></li><li>128-bit key systems:<!-- --> <span>$key, $key</span></li></ul>"""
+        val intro = "<p>The ANT+ network key is to be used by devices on the ANT+ network.</p>"
+        val other = section("ANT-FS", "0xFF, 0xFE, 0xFD, 0xFC, 0xFB, 0xFA, 0xF9, 0xF8")
+        val wanted = section("ANT+ network", "0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF")
+
+        assertEquals("0123456789abcdef", NetworkKeyPage.findKey(intro + other + wanted + other))
+        assertNull(NetworkKeyPage.findKey(intro + other))
+        assertNull(NetworkKeyPage.findKey(intro + section("ANT+ network", "0x01, 0x23") + other))
+    }
 }

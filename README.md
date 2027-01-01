@@ -39,9 +39,11 @@ Download the APK from the [latest release](https://github.com/andreaseger/rowing
 
 - Android 13 or newer, with Bluetooth LE and USB host (OTG) support
 - An ANT+ USB stick (Dynastream/Garmin ANTUSB2 or ANTUSB-m, or a compatible one)
-- The ANT+ network key. It isn't part of the published APKs: enter it once under _ANT+ settings_ on the setup screen, or
-  set `ANT_NETWORK_KEY` when building your own.
-  [Where to get it](https://github.com/andreaseger/rowing-bridge/blob/main/docs/network-key.md).
+- The ANT+ network key. It isn't part of the app: tap _Fetch key from Garmin_ once in the ANT+ settings on the setup
+  screen. This loads it from
+  [Garmin's developer site](https://developer.garmin.com/ant-program/ant-ant-plus/network-keys/), where it is subject to
+  the [ANT+ Adopter Agreement](https://developer.garmin.com/ant-program/licensing/adopter-agreement/), and keeps it on
+  the device. It can also be typed in.
 
 ## Development
 
@@ -75,11 +77,10 @@ Development happens on a private Forgejo instance, which pushes `main` and the t
 are welcome; they get merged on Forgejo and arrive on GitHub from there.
 
 [Tekton](.tekton/ci.yaml) on Forgejo is the CI: it runs `check` and `build` on every pull request and on `main`, whose
-newest APK is the `dev` prerelease. [GitHub Actions](.github/workflows/release.yaml) only builds version tags, so pull
-requests on GitHub get no checks there.
+newest APK is the `dev` prerelease. Pull requests on GitHub get no checks there.
 
-`mise run release` tags the next version (`YYYY.MM.PATCH`, such as `v2026.12.0`), for which both publish a release with
-their APK. The one from Forgejo has the ANT+ network key built in; with the one from GitHub, you enter it in the app.
+`mise run release` tags the next version (`YYYY.MM.PATCH`, such as `v2026.12.0`), for which the CI publishes a release
+with the same APK on Forgejo and GitHub.
 
-GitHub, Forgejo and local builds are signed with different keys, so they can't update each other: uninstall one before
-installing the other.
+Local builds are signed with a different key than releases, so they can't update each other: uninstall one before
+installing the other. The same goes for APKs from GitHub up to 2027.01.1, which had their own key.

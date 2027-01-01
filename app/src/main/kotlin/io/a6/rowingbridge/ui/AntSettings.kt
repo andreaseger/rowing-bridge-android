@@ -1,5 +1,6 @@
 package io.a6.rowingbridge.ui
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,12 +9,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,17 +31,18 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.a6.rowingbridge.ant.AntConfig
+import io.a6.rowingbridge.ant.NetworkKeyPage
+import kotlinx.coroutines.launch
+import java.io.IOException
 
-private const val KEY_PAGE = "https://developer.garmin.com/ant-program/ant-ant-plus/network-keys/"
-
-/** The network key unless it is built in, and for the curious what the watch gets to see. */
+/** The network key, which is saved as soon as it is fetched, and for the curious what the watch gets to see. */
 @Composable
 fun AntSettings(
     config: AntConfig,
     onSave: (AntConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var key by rememberSaveable { mutableStateOf(config.networkKey.takeIf { it != AntConfig.BUILT_IN_KEY }.orEmpty()) }
+    var key by rememberSaveable { mutableStateOf(config.networkKey.takeIf { it != AntConfig.PUBLIC_KEY }.orEmpty()) }
     var device by rememberSaveable { mutableStateOf("${config.deviceNumber}") }
     var manufacturer by rememberSaveable { mutableStateOf("${config.manufacturerId}") }
     var product by rememberSaveable { mutableStateOf("${config.productId}") }
@@ -45,10 +50,29 @@ fun AntSettings(
     var software by rememberSaveable { mutableStateOf("${config.swMain}") }
     var supplemental by rememberSaveable { mutableStateOf("${config.swSupplemental}") }
 
-    val networkKey = if (key.isBlank()) AntConfig.BUILT_IN_KEY else AntConfig.parseNetworkKey(key)
+    val scope = rememberCoroutineScope()
+    var fetching by remember { mutableStateOf(false) }
+    var fetchFailed by remember { mutableStateOf(false) }
+    val fetch: () -> Unit = {
+        fetching = true
+        fetchFailed = false
+        scope.launch {
+            try {
+                key = NetworkKeyPage.fetch()
+                onSave(config.copy(networkKey = key))
+            } catch (e: IOException) {
+                Log.w("AntSettings", "Could not fetch the network key", e)
+                fetchFailed = true
+            } finally {
+                fetching = false
+            }
+        }
+    }
+
+    val networkKey = if (key.isBlank()) AntConfig.PUBLIC_KEY else AntConfig.parseNetworkKey(key)
     val values =
         listOf(
-            device.within(1..0xffff),
+            device.within(AntConfig.DEVICE_NUMBERS),
             manufacturer.within(0..0xffff),
             product.within(0..0xffff),
             hardware.within(0..0xff),
@@ -61,33 +85,45 @@ fun AntSettings(
         title = { Text("ANT+") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!AntConfig.HAS_BUILT_IN_KEY) {
+                Text(
+                    buildAnnotatedString {
+                        val style = TextLinkStyles(SpanStyle(palette.accent, textDecoration = TextDecoration.Underline))
+                        append("Watches only find devices that use the ANT+ network key. Garmin publishes it on its ")
+                        withLink(LinkAnnotation.Url(NetworkKeyPage.URL, style)) { append("developer site") }
+                        append(" under the ")
+                        withLink(LinkAnnotation.Url(NetworkKeyPage.TERMS_URL, style)) {
+                            append("ANT+ Adopter Agreement")
+                        }
+                        append(". Fetch it once; it stays on this device.")
+                    },
+                )
+                if (networkKey == null || networkKey == AntConfig.PUBLIC_KEY) {
+                    Button(onClick = fetch, enabled = !fetching, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (fetching) "Fetching…" else "Fetch key from Garmin")
+                    }
+                }
+                if (fetchFailed) {
                     Text(
-                        buildAnnotatedString {
-                            append(
-                                "Watches only find devices that use the ANT+ network key. Garmin publishes it on its ",
-                            )
-                            val style = SpanStyle(palette.accent, textDecoration = TextDecoration.Underline)
-                            withLink(LinkAnnotation.Url(KEY_PAGE, TextLinkStyles(style))) { append("developer site") }
-                            append(" (the 64-bit ANT+ key). It stays on this device.")
-                        },
-                    )
-                    OutlinedTextField(
-                        value = key,
-                        onValueChange = { key = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Network key") },
-                        supportingText = { Text(if (networkKey == null) "Needs 16 hex digits" else "16 hex digits") },
-                        isError = networkKey == null,
-                        singleLine = true,
-                        keyboardOptions =
-                            KeyboardOptions(
-                                capitalization = KeyboardCapitalization.None,
-                                autoCorrectEnabled = false,
-                                keyboardType = KeyboardType.Ascii,
-                            ),
+                        "That didn't work. Check the internet connection, or copy the 64-bit ANT+ key from the site.",
+                        color = palette.alert,
                     )
                 }
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !fetching,
+                    label = { Text("Network key") },
+                    supportingText = { Text(if (networkKey == null) "Needs 16 hex digits" else "16 hex digits") },
+                    isError = networkKey == null,
+                    singleLine = true,
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Ascii,
+                        ),
+                )
                 NumberFields("Device number" to device, "Manufacturer" to manufacturer, values.subList(0, 2)) { a, b ->
                     device = a
                     manufacturer = b

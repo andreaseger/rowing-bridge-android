@@ -1,23 +1,31 @@
 package io.a6.rowingbridge.ant
 
-import io.a6.rowingbridge.BuildConfig
 import kotlin.math.roundToInt
 
 /** Identity this device announces, plus the ANT+ network key. */
 data class AntConfig(
+    /** Watches recognize the rower by it. Every installation draws its own, see [randomDeviceNumber]. */
     val deviceNumber: Int = 13555,
-    val manufacturerId: Int = 1,
+    val manufacturerId: Int = MANUFACTURER_DEVELOPMENT,
+    /** Each manufacturer numbers its own products. */
     val productId: Int = 1,
     val hwRevision: Int = 1,
     val swMain: Int = 1,
     val swSupplemental: Int = 0,
     /** 16 hex characters. */
-    val networkKey: String = BUILT_IN_KEY,
+    val networkKey: String = PUBLIC_KEY,
 ) {
     val hasNetworkKey get() = networkKey != PUBLIC_KEY
 
     companion object {
         const val PUBLIC_KEY = "0000000000000000"
+
+        /** For devices whose maker has no ID of its own; the FIT SDK lists the others. */
+        const val MANUFACTURER_DEVELOPMENT = 255
+
+        val DEVICE_NUMBERS = 1..0xffff // 0 is the wildcard when searching
+
+        fun randomDeviceNumber(): Int = DEVICE_NUMBERS.random()
 
         /** Accepts "0123456789abcdef" as well as Garmin's "0x01, 0x23, ..." notation; null if invalid. */
         fun parseNetworkKey(input: String): String? =
@@ -25,10 +33,6 @@ data class AntConfig(
                 .replace(Regex("0[xX]|[\\s,:;-]"), "")
                 .lowercase()
                 .takeIf { it.matches(Regex("[0-9a-f]{16}")) }
-
-        /** The key this app was built with, or else [PUBLIC_KEY]. */
-        val BUILT_IN_KEY = parseNetworkKey(BuildConfig.ANT_NETWORK_KEY) ?: PUBLIC_KEY
-        val HAS_BUILT_IN_KEY = BUILT_IN_KEY != PUBLIC_KEY
     }
 }
 

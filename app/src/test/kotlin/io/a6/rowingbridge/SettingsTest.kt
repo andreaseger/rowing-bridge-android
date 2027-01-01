@@ -10,9 +10,52 @@ import io.a6.rowingbridge.workout.Target
 import io.a6.rowingbridge.workout.WorkoutRecord
 import io.a6.rowingbridge.workout.WorkoutType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsTest {
+    @Test
+    fun `draws a device number on the first start and keeps it`() {
+        val numbers =
+            List(20) {
+                val preferences = FakePreferences()
+                val number =
+                    SettingsStore(preferences)
+                        .settings.value.ant.deviceNumber
+                assertEquals(
+                    number,
+                    SettingsStore(preferences)
+                        .settings.value.ant.deviceNumber,
+                )
+                number
+            }
+        assertTrue(numbers.all { it in 1..0xffff })
+        assertTrue(numbers.distinct().size > 1)
+    }
+
+    @Test
+    fun `an update keeps the device number and replaces only the old default manufacturer`() {
+        fun updated(manufacturer: Int) =
+            SettingsStore(FakePreferences("ant.device" to 13555, "ant.manufacturer" to manufacturer))
+                .settings.value.ant
+
+        assertEquals(13555, updated(1).deviceNumber)
+        assertEquals(255, updated(1).manufacturerId)
+        assertEquals(118, updated(118).manufacturerId)
+    }
+
+    @Test
+    fun `keeps the network key and a manufacturer chosen later`() {
+        val preferences = FakePreferences()
+        SettingsStore(preferences).update {
+            it.copy(ant = it.ant.copy(manufacturerId = 1, networkKey = "0123456789abcdef"))
+        }
+
+        val ant = SettingsStore(preferences).settings.value.ant
+        assertEquals(1, ant.manufacturerId)
+        assertEquals("0123456789abcdef", ant.networkKey)
+    }
+
     private fun record(type: WorkoutType) =
         WorkoutRecord(
             type = type,
