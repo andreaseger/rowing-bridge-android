@@ -103,6 +103,11 @@ class SettingsStore(
     private val state = MutableStateFlow(load())
     val settings: StateFlow<Settings> = state.asStateFlow()
 
+    init {
+        // Keeps the device number drawn on the first start.
+        if (!preferences.contains("ant.device")) save(state.value)
+    }
+
     fun update(change: (Settings) -> Settings) {
         val new = change(state.value)
         state.value = new
@@ -126,15 +131,13 @@ class SettingsStore(
                     ),
                 ant =
                     AntConfig(
-                        deviceNumber = getInt("ant.device", default.ant.deviceNumber),
-                        manufacturerId = getInt("ant.manufacturer", default.ant.manufacturerId),
+                        deviceNumber = getInt("ant.device", AntConfig.randomDeviceNumber()),
+                        manufacturerId = getInt("ant.manufacturerId", oldManufacturerId(default.ant.manufacturerId)),
                         productId = getInt("ant.product", default.ant.productId),
                         hwRevision = getInt("ant.hw", default.ant.hwRevision),
                         swMain = getInt("ant.sw", default.ant.swMain),
                         swSupplemental = getInt("ant.swSupplemental", default.ant.swSupplemental),
-                        networkKey =
-                            getString("ant.key", null)?.takeUnless { AntConfig.HAS_BUILT_IN_KEY }
-                                ?: default.ant.networkKey,
+                        networkKey = getString("ant.key", null) ?: default.ant.networkKey,
                     ),
                 theme = getString("theme", null)?.let(ThemeMode::valueOf) ?: default.theme,
                 planning =
@@ -163,6 +166,10 @@ class SettingsStore(
             )
         }
 
+    /** Until 2027.01.1 the default was 1, which is Garmin, and got saved along with any other setting. */
+    private fun oldManufacturerId(default: Int): Int =
+        preferences.getInt("ant.manufacturer", 1).takeIf { it != 1 } ?: default
+
     private fun save(settings: Settings) =
         preferences.edit {
             putString("rower.address", settings.rower?.address)
@@ -175,12 +182,12 @@ class SettingsStore(
             putBoolean("pace.enabled", settings.targets.paceEnabled)
             putInt("pace.seconds", settings.targets.paceSec)
             putInt("ant.device", settings.ant.deviceNumber)
-            putInt("ant.manufacturer", settings.ant.manufacturerId)
+            putInt("ant.manufacturerId", settings.ant.manufacturerId)
             putInt("ant.product", settings.ant.productId)
             putInt("ant.hw", settings.ant.hwRevision)
             putInt("ant.sw", settings.ant.swMain)
             putInt("ant.swSupplemental", settings.ant.swSupplemental)
-            putString("ant.key", settings.ant.networkKey.takeIf { it != AntConfig.BUILT_IN_KEY })
+            putString("ant.key", settings.ant.networkKey.takeIf { it != AntConfig.PUBLIC_KEY })
             putString("theme", settings.theme.name)
             putString("planning.goal", settings.planning.goalKind.name)
             putInt("planning.distance", settings.planning.distanceM)

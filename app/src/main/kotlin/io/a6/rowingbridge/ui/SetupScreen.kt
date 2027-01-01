@@ -204,7 +204,7 @@ private fun AntCard(
             }
 
             needsKey -> {
-                Button(onSettings) { Text("Enter") }
+                Button(onSettings) { Text("Get key") }
             }
 
             else -> {

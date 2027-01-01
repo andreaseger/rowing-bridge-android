@@ -22,10 +22,6 @@ android {
             appVersion.split(".").map(String::toInt).let { (year, month, patch) ->
                 (year * 100 + month) * 100 + patch
             }
-        // Kept out of the repository. Without it, the key has to be entered in the app.
-        val antNetworkKey = providers.environmentVariable("ANT_NETWORK_KEY").getOrElse("").trim()
-        require(antNetworkKey.matches(Regex("([0-9a-fA-F]{16})?"))) { "ANT_NETWORK_KEY needs 16 hex digits" }
-        buildConfigField("String", "ANT_NETWORK_KEY", "\"$antNetworkKey\"")
     }
 
     signingConfigs {
