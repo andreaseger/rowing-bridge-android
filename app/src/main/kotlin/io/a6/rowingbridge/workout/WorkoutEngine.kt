@@ -344,8 +344,19 @@ class WorkoutEngine(
         index: Int,
         end: StepEnd,
     ) {
-        steps = steps.mapIndexed { itemIndex, item -> if (itemIndex == index) item.copy(end = end) else item }
+        steps = fillGoal(steps.mapIndexed { itemIndex, item -> if (itemIndex == index) item.copy(end = end) else item })
         currentWorkout = currentWorkout.copy(steps = steps)
+    }
+
+    /** The last cooldown makes up for changed rests, so a distance goal still ends where it was set. */
+    private fun fillGoal(steps: List<Step>): List<Step> {
+        val goal = workout.goal as? Goal.Distance ?: return steps
+        val last = steps.last()
+        val planned = (originalSteps.last().end as? StepEnd.Distance)?.meters ?: return steps
+        if (last.kind != StepKind.COOLDOWN) return steps
+        val before = steps.dropLast(1).sumOf { (it.end as? StepEnd.Distance ?: return steps).meters }
+        val shortest = min(planned, Planner.MIN_COOLDOWN_SEC * targetSpeed(last))
+        return steps.dropLast(1) + last.copy(end = StepEnd.Distance(max(goal.meters - before, shortest)))
     }
 
     private fun restFollowsHeart(): Boolean =

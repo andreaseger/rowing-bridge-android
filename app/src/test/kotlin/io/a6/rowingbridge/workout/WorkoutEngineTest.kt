@@ -1234,6 +1234,52 @@ class WorkoutEngineTest {
     }
 
     @Test
+    fun `cooldown makes up the metres of shortened rests`() {
+        val workout = plan(WorkoutType.REPEATS_500, Goal.Distance(5_000), Abilities(150.0, 220.0))
+        val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
+        var state = driver.begin(timeSec = 0.0, distanceM = 0.0, heartRate = 100)
+        var time = 0.0
+        while (!state.finished && time < 10_000.0) {
+            time += 1.0
+            state = driver.tick(time, time * 4.0, 100)
+        }
+        val steps = driver.engine.record().steps
+        val planned = workout.steps.map { (it.end as StepEnd.Distance).meters }
+        val rest = steps.indexOfFirst { it.kind == StepKind.EASY && it.endM - it.startM < 200 }
+        assertTrue(rest >= 0)
+        assertTrue(steps.last().endM - steps.last().startM > planned.last())
+        assertEquals(5_000.0, steps.last().endM, 0.01)
+    }
+
+    @Test
+    fun `cooldown gives metres to longer rests but keeps a minute`() {
+        val end = { meters: Double -> StepEnd.Distance(meters) }
+        val workout =
+            Workout(
+                WorkoutType.REPEATS_500,
+                Goal.Distance(1_000),
+                listOf(
+                    step(StepKind.EASY, end(200.0), watts = 100.0, spm = 18),
+                    step(StepKind.WORK, end(500.0), watts = 200.0, spm = 26),
+                    step(StepKind.COOLDOWN, end(300.0), watts = 80.0, spm = 18),
+                ),
+                Abilities(150.0, 220.0),
+            )
+        val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
+        driver.begin(timeSec = 0.0, distanceM = 0.0, heartRate = 190)
+        var time = 0.0
+        while (time < 80.0) {
+            time += 1.0
+            driver.tick(time, time * 4.0, 190)
+        }
+        val steps = driver.engine.workout.steps
+        val meters = steps.map { (it.end as StepEnd.Distance).meters }
+        val minute = Planner.MIN_COOLDOWN_SEC * 500 / wattsToPace(80.0)
+        assertEquals(300.0, meters[0], 0.01)
+        assertEquals(maxOf(200.0, minute), meters[2], 0.01)
+    }
+
+    @Test
     fun `ongoing workout by distance finishes with extended rests`() {
         val workout = plan(WorkoutType.REPEATS_500, Goal.Distance(5_000), Abilities(150.0, 220.0))
         val driver = Driver(workout, maxHeartRate = MaxHeartRate(200, tested = true))
