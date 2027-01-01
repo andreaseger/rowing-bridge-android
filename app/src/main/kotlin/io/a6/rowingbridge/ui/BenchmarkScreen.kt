@@ -60,6 +60,7 @@ import io.a6.rowingbridge.workout.bestAttempt
 import io.a6.rowingbridge.workout.changeFrom
 import io.a6.rowingbridge.workout.cooperTest
 import io.a6.rowingbridge.workout.cooperWatts
+import io.a6.rowingbridge.workout.newStepWatts
 import io.a6.rowingbridge.workout.paceToWatts
 import io.a6.rowingbridge.workout.stepTest
 import io.a6.rowingbridge.workout.stepWatts
@@ -100,7 +101,13 @@ fun BenchmarkScreen(
         }
     var cooperPace by rememberSaveable(type) { mutableStateOf(0) }
     val pace = if (cooperPace == 0) suggestedPace else cooperPace
-    val targets = remember(benchmarks.stepWatts, abilities) { stepWatts(benchmarks, abilities) }
+    var newSteps by rememberSaveable(type) { mutableStateOf(false) }
+    val recalculated =
+        remember(benchmarks, coach.profile, abilities) { newStepWatts(benchmarks, coach.profile, abilities) }
+    val targets =
+        remember(benchmarks, abilities, recalculated, newSteps) {
+            recalculated?.takeIf { newSteps } ?: stepWatts(benchmarks, abilities)
+        }
     val workout =
         remember(type, suggestedCooper, cooperPace, targets) {
             when (type) {
@@ -140,7 +147,15 @@ fun BenchmarkScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             PlanCard(workout)
-                            BenchmarkInstructions(type, pace, targets, settings, onStep = ::stepPace)
+                            BenchmarkInstructions(
+                                type,
+                                pace,
+                                targets,
+                                settings,
+                                newSteps,
+                                onNewSteps = recalculated?.let { { on -> newSteps = on } },
+                                onStep = ::stepPace,
+                            )
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Column(
@@ -166,7 +181,15 @@ fun BenchmarkScreen(
                 ) {
                     BenchmarkHeader(type.title, onBack)
                     PlanCard(workout)
-                    BenchmarkInstructions(type, pace, targets, settings, onStep = ::stepPace)
+                    BenchmarkInstructions(
+                        type,
+                        pace,
+                        targets,
+                        settings,
+                        newSteps,
+                        onNewSteps = recalculated?.let { { on -> newSteps = on } },
+                        onStep = ::stepPace,
+                    )
                     ResultsCard(type, benchmarks.attempts(type))
                     StartArea(
                         connecting,
@@ -205,6 +228,8 @@ private fun BenchmarkInstructions(
     pace: Int,
     targets: List<Double>,
     settings: Settings,
+    newSteps: Boolean,
+    onNewSteps: ((Boolean) -> Unit)?,
     onStep: (Int) -> Unit,
 ) {
     val palette = palette
@@ -235,14 +260,19 @@ private fun BenchmarkInstructions(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Plus raises the number shown first, so more seconds or more power.
+                    val byPower = settings.guideBy == GuideBy.POWER
+                    val plus = if (byPower) -PACE_STEP_SEC else PACE_STEP_SEC
+                    val paceText = formatPaceShort(pace.toDouble())
+                    val wattsText = "${formatInt(paceToWatts(pace.toDouble()))} W"
                     RepeatButton(
                         label = "−",
-                        description = "Faster",
-                        enabled = pace > Targets.PACE_RANGE.first,
-                        onStep = { onStep(-PACE_STEP_SEC) },
+                        description = if (byPower) "Less power" else "Faster",
+                        enabled = pace - plus in Targets.PACE_RANGE,
+                        onStep = { onStep(-plus) },
                     )
                     Text(
-                        "${formatPaceShort(pace.toDouble())} · ${formatInt(paceToWatts(pace.toDouble()))} W",
+                        if (byPower) "$wattsText · $paceText" else "$paceText · $wattsText",
                         Modifier.weight(1f),
                         style = NumberStyle.copy(fontSize = 22.sp, color = palette.ink),
                         textAlign = TextAlign.Center,
@@ -250,9 +280,9 @@ private fun BenchmarkInstructions(
                     )
                     RepeatButton(
                         label = "+",
-                        description = "Slower",
-                        enabled = pace < Targets.PACE_RANGE.last,
-                        onStep = { onStep(PACE_STEP_SEC) },
+                        description = if (byPower) "More power" else "Slower",
+                        enabled = pace + plus in Targets.PACE_RANGE,
+                        onStep = { onStep(plus) },
                     )
                 }
             } else {
@@ -267,6 +297,14 @@ private fun BenchmarkInstructions(
                         }
                     }
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.ink)
+                if (onNewSteps != null) {
+                    SwitchRow(
+                        "Recalculate the steps",
+                        "Fits them to your recent sessions. Later tests then use the new steps.",
+                        newSteps,
+                        onNewSteps,
+                    )
+                }
             }
         }
     }
