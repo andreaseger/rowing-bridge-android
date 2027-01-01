@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,10 +41,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +57,7 @@ import io.a6.rowingbridge.session.Highlight
 import io.a6.rowingbridge.session.HighlightKind
 import io.a6.rowingbridge.session.Metric
 import io.a6.rowingbridge.session.SessionResult
+import io.a6.rowingbridge.session.SessionStore
 import io.a6.rowingbridge.session.formatDecimal
 import io.a6.rowingbridge.session.formatDuration
 import io.a6.rowingbridge.session.formatInt
@@ -73,13 +79,19 @@ fun FinishScreen(
     finished: Phase.Finished,
     lapMeters: Int,
     onNewSession: () -> Unit,
+    onEffort: (Int?) -> Unit,
 ) {
     val result = finished.result
     val snackbar = remember { SnackbarHostState() }
     var unsaved by rememberSaveable { mutableStateOf(finished.recording != null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var effort by rememberSaveable { mutableStateOf<Int?>(null) }
     val save = rememberRecordingSaver(finished, snackbar, onSaved = { unsaved = false })
     val leave = { if (unsaved) confirming = true else onNewSession() }
+    val changeEffort = { value: Int? ->
+        effort = value
+        onEffort(value)
+    }
 
     BackHandler(onBack = leave)
     if (confirming) {
@@ -115,11 +127,11 @@ fun FinishScreen(
                 }
 
                 flat -> {
-                    FlatContent(result, lapMeters, actions, inset)
+                    FlatContent(result, lapMeters, effort, changeEffort, actions, inset)
                 }
 
                 else -> {
-                    Content(result, lapMeters, wide, inset)
+                    Content(result, lapMeters, wide, effort, changeEffort, inset)
                 }
             }
         }
@@ -131,6 +143,8 @@ private fun Content(
     result: SessionResult,
     lapMeters: Int,
     wide: Boolean,
+    effort: Int?,
+    onEffort: (Int?) -> Unit,
     modifier: Modifier,
 ) {
     val highlights = remember(result) { result.highlights() }
@@ -140,6 +154,7 @@ private fun Content(
     ) {
         Text("Session complete", style = MaterialTheme.typography.headlineSmall)
         Text(result.period(), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+        if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort)
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Summary(result, highlights, lapMeters, Modifier.weight(0.8f))
@@ -157,6 +172,8 @@ private fun Content(
 private fun FlatContent(
     result: SessionResult,
     lapMeters: Int,
+    effort: Int?,
+    onEffort: (Int?) -> Unit,
     actions: @Composable (Modifier) -> Unit,
     modifier: Modifier,
 ) {
@@ -171,12 +188,65 @@ private fun FlatContent(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (result.timeSec >= SessionStore.MIN_SESSION_SEC) EffortPanel(effort, onEffort)
             Totals(result)
             HighlightCards(result, highlights)
             Details(result)
         }
     }
 }
+
+@Composable
+private fun EffortPanel(
+    effort: Int?,
+    onEffort: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Panel("How hard was it?", modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for (value in 1..10) {
+                    val selected = effort == value
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(shape)
+                            .background(if (selected) palette.accent else palette.raised)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onEffort(if (selected) null else value) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "$value",
+                            color = if (selected) palette.onAccent else palette.ink,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+            }
+            Caption(effortCaption(effort))
+        }
+    }
+}
+
+private fun effortCaption(effort: Int?): String =
+    when (effort) {
+        null -> "1 is very easy, 10 is all out"
+        1, 2 -> "1–2 very easy"
+        3, 4 -> "3–4 easy"
+        5, 6 -> "5–6 moderate"
+        7, 8 -> "7–8 hard"
+        9 -> "9 very hard"
+        else -> "10 all out"
+    }
 
 @Composable
 private fun Details(result: SessionResult) =

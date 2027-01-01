@@ -11,6 +11,8 @@ watch can record the session. Native Android version of [rowing-bridge](https://
 - Live gauge, power, force curve, timeline and 500 m splits, with target bands for stroke rate and pace. A summary at
   the end. The layout adapts to phones and tablets in both orientations.
 - Sessions can be recorded to a JSON file.
+- Finished sessions stay in the app, also without recording, and the summary asks how hard each was. Only when they take
+  more than 5 MB, the oldest are deleted.
 
 ![Live screen](assets/live.png)
 
@@ -46,12 +48,12 @@ mise run install   # debug build on a connected device
 Debug builds install next to the release and list a _Simulated SmartRow_ that replays a real recording, so the app can
 be tried without a rower.
 
-| Package   | Contents                                                        |
-| --------- | --------------------------------------------------------------- |
-| `rower`   | Bluetooth scan and connection, SmartRow and FTMS parsers        |
-| `ant`     | ANT+ messages, fitness equipment pages, USB stick               |
-| `session` | Turns telemetry into distance, splits, highlights and recording |
-| `ui`      | Compose screens                                                 |
+| Package   | Contents                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `rower`   | Bluetooth scan and connection, SmartRow and FTMS parsers                                  |
+| `ant`     | ANT+ messages, fitness equipment pages, USB stick                                         |
+| `session` | Turns telemetry into distance, splits, highlights and recording; stores finished sessions |
+| `ui`      | Compose screens                                                                           |
 
 `Bridge` ties them together and `BridgeService` keeps it alive in the background.
 

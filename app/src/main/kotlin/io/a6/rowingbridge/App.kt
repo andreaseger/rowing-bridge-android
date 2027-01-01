@@ -1,15 +1,27 @@
 package io.a6.rowingbridge
 
 import android.app.Application
+import android.util.Log
 import io.a6.rowingbridge.ant.AntUsb
 import io.a6.rowingbridge.rower.BluetoothFinder
 import io.a6.rowingbridge.rower.withSimulation
+import io.a6.rowingbridge.session.SavedSession
+import io.a6.rowingbridge.session.SessionResult
+import io.a6.rowingbridge.session.SessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
 
 class App : Application() {
     val settings by lazy { SettingsStore(getSharedPreferences("settings", MODE_PRIVATE)) }
     val usb by lazy { AntUsb(this) }
     val bluetooth by lazy { BluetoothFinder(this) }
+    private val store by lazy { SessionStore(File(filesDir, "sessions")) }
+    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     val bridge by lazy {
         Bridge(
             scope = MainScope(),
@@ -19,6 +31,34 @@ class App : Application() {
             stick = usb.stick,
             openStick = usb::open,
             keepAlive = { BridgeService.setRunning(this, it) },
+            saveSession = ::saveSession,
         )
+    }
+
+    fun setEffort(
+        startedAtMs: Long,
+        effort: Int?,
+    ) {
+        storeScope.launch {
+            try {
+                store.setEffort(startedAtMs, effort)
+            } catch (e: IOException) {
+                Log.w(TAG, "Could not save effort", e)
+            }
+        }
+    }
+
+    private fun saveSession(result: SessionResult) {
+        storeScope.launch {
+            try {
+                store.save(SavedSession(result))
+            } catch (e: IOException) {
+                Log.w(TAG, "Could not save session", e)
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "RowingBridge"
     }
 }
