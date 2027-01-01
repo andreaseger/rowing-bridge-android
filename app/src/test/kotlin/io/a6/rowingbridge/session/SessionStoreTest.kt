@@ -3,13 +3,26 @@ package io.a6.rowingbridge.session
 import io.a6.rowingbridge.FROM_ZERO
 import io.a6.rowingbridge.recording
 import io.a6.rowingbridge.rower.SmartRowParser
+import io.a6.rowingbridge.workout.Abilities
+import io.a6.rowingbridge.workout.Goal
+import io.a6.rowingbridge.workout.Measure
+import io.a6.rowingbridge.workout.StepKind
+import io.a6.rowingbridge.workout.StepRecord
+import io.a6.rowingbridge.workout.Target
+import io.a6.rowingbridge.workout.WorkoutRecord
+import io.a6.rowingbridge.workout.WorkoutType
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
 class SessionStoreTest {
@@ -136,6 +149,22 @@ class SessionStoreTest {
     }
 
     @Test
+    fun `setting effort keeps the workout`() {
+        val store = SessionStore(folder.newFolder())
+        val result = realSession()
+        val workout = workoutRecord()
+        store.save(SavedSession(result, workout = workout))
+
+        store.setEffort(result.startedAtMs, 8)
+        val saved = store.load().single()
+        assertEquals(8, saved.effort)
+        assertEquals(workout, saved.workout)
+
+        store.setEffort(result.startedAtMs, null)
+        assertEquals(workout, store.load().single().workout)
+    }
+
+    @Test
     fun `does not save a session shorter than the minimum`() {
         val directory = folder.newFolder()
         val store = SessionStore(directory)
@@ -147,5 +176,120 @@ class SessionStoreTest {
 
         store.save(SavedSession(result.copy(timeSec = SessionStore.MIN_SESSION_SEC)))
         assertEquals(1, store.load().size)
+    }
+
+    private fun workoutRecord() =
+        WorkoutRecord(
+            type = WorkoutType.STEADY,
+            goal = Goal.Distance(5_000),
+            abilities = Abilities(150.0, 220.0),
+            steps =
+                listOf(
+                    StepRecord(
+                        kind = StepKind.WARM_UP,
+                        target = Target(100.0, 20),
+                        judgedBy = Measure.POWER,
+                        startSec = 0.0,
+                        endSec = 60.0,
+                        startM = 0.0,
+                        endM = 200.0,
+                        complete = true,
+                        inChannel = null,
+                        above = null,
+                        avgWatts = 100.0,
+                        avgSpm = 20.0,
+                    ),
+                    StepRecord(
+                        kind = StepKind.WORK,
+                        target = Target(150.0, 24),
+                        judgedBy = Measure.POWER,
+                        startSec = 60.0,
+                        endSec = 300.0,
+                        startM = 200.0,
+                        endM = 1_000.0,
+                        complete = false,
+                        inChannel = 0.75,
+                        above = 0.125,
+                        avgWatts = 148.0,
+                        avgSpm = 23.5,
+                    ),
+                ),
+            plannedWorkSteps = 1,
+        )
+
+    private fun readJson(file: File): JSONObject =
+        GZIPInputStream(FileInputStream(file)).bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+
+    private fun writeJson(
+        file: File,
+        json: JSONObject,
+    ) {
+        GZIPOutputStream(FileOutputStream(file)).bufferedWriter(Charsets.UTF_8).use { it.write(json.toString()) }
+    }
+
+    @Test
+    fun `round trips a guided workout`() {
+        val store = SessionStore(folder.newFolder())
+        val result = realSession()
+        val workout = workoutRecord()
+
+        store.save(SavedSession(result, effort = 7, workout = workout))
+
+        assertEquals(SavedSession(result, effort = 7, workout = workout), store.load().single())
+    }
+
+    @Test
+    fun `sessions without a workout have no workout key`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        store.save(SavedSession(result))
+
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        val json = readJson(file)
+        assertEquals(1, json.getInt("version"))
+        assertFalse(json.has("workout"))
+        assertNull(store.load().single().workout)
+    }
+
+    @Test
+    fun `old files without a workout key still load`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        store.save(SavedSession(result, workout = workoutRecord()))
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        val json = readJson(file)
+        json.remove("workout")
+        writeJson(file, json)
+
+        assertEquals(SavedSession(result), store.load().single())
+    }
+
+    @Test
+    fun `an unknown workout type loses only the workout`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        store.save(SavedSession(result, effort = 6, workout = workoutRecord()))
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        val json = readJson(file)
+        json.getJSONObject("workout").put("type", "UNKNOWN")
+        writeJson(file, json)
+
+        val loaded = store.load().single()
+        assertEquals(result, loaded.result)
+        assertEquals(6, loaded.effort)
+        assertNull(loaded.workout)
+    }
+
+    @Test
+    fun `walks sessions newest first and lazily`() {
+        val store = SessionStore(folder.newFolder())
+        val results = sessions(3)
+        results.forEach { store.save(SavedSession(it)) }
+
+        val newest = store.read { sessions -> sessions.take(2).map { it.result.startedAtMs }.toList() }
+        assertEquals(listOf(results[2].startedAtMs, results[1].startedAtMs), newest)
     }
 }

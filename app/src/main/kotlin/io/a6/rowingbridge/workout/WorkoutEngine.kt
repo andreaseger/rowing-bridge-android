@@ -110,6 +110,81 @@ class WorkoutEngine(
         return state(reading)
     }
 
+    fun record(): WorkoutRecord {
+        val plannedWorkSteps = steps.count { it.kind == StepKind.WORK }
+        if (!started) {
+            return WorkoutRecord(
+                workout.type,
+                workout.goal,
+                workout.abilities,
+                emptyList(),
+                plannedWorkSteps,
+            )
+        }
+        val records = mutableListOf<StepRecord>()
+        for (index in 0..stepIndex) {
+            val step = steps[index]
+            val state = stepStates[index]
+            val startSec = state.startSec ?: continue
+            val complete = finished || index < stepIndex
+            var strokes = state.strokes
+            var watts = state.strokeWatts
+            var spm = state.strokeSpm
+            var judged = state.judged
+            var inChannel = state.inChannel
+            var above = state.above
+            val last = pending?.takeIf { it.stepIndex == index && !(finished && it.timeSec >= finishTime) }
+            if (last != null) {
+                strokes++
+                watts += last.watts
+                spm += last.spm
+                if (step.kind == StepKind.WORK) {
+                    when (strokeZone(last, step, state)) {
+                        Zone.NONE -> {}
+
+                        Zone.IN -> {
+                            judged++
+                            inChannel++
+                        }
+
+                        Zone.HIGH -> {
+                            judged++
+                            above++
+                        }
+
+                        Zone.LOW -> {
+                            judged++
+                        }
+                    }
+                }
+            }
+            val hasStrokes = strokes > 0
+            val share = step.kind == StepKind.WORK && judged > 0
+            records +=
+                StepRecord(
+                    kind = step.kind,
+                    target = step.target,
+                    judgedBy = step.judgedBy,
+                    startSec = startSec,
+                    endSec = if (complete) state.endSec ?: lastTime else lastTime,
+                    startM = state.startM ?: lastDistance,
+                    endM = if (complete) state.endM ?: lastDistance else lastDistance,
+                    complete = complete,
+                    inChannel = if (share) inChannel.toDouble() / judged else null,
+                    above = if (share) above.toDouble() / judged else null,
+                    avgWatts = if (hasStrokes) watts / strokes else 0.0,
+                    avgSpm = if (hasStrokes) spm / strokes else 0.0,
+                )
+        }
+        return WorkoutRecord(
+            workout.type,
+            workout.goal,
+            workout.abilities,
+            records,
+            plannedWorkSteps,
+        )
+    }
+
     private fun start(reading: Reading) {
         started = true
         stepIndex = 0
@@ -250,6 +325,11 @@ class WorkoutEngine(
         val zone = strokeZone(stroke, step, state)
         val judged = zone != Zone.NONE
         val afterFinish = finished && stroke.timeSec >= finishTime
+        if (!afterFinish) {
+            state.strokes++
+            state.strokeWatts += stroke.watts
+            state.strokeSpm += stroke.spm
+        }
         // Strokes from the grace period would make the average look too low right after it.
         if (judged) {
             state.recent.addLast(StrokeValues(stroke.watts, stroke.spm))
@@ -258,12 +338,21 @@ class WorkoutEngine(
         if (step.kind == StepKind.WORK && judged && !afterFinish) {
             state.judged++
             judgedWork++
-            if (zone == Zone.IN) {
-                state.inChannel++
-                inChannelWork++
-                streak++
-            } else {
-                streak = 0
+            when (zone) {
+                Zone.IN -> {
+                    state.inChannel++
+                    inChannelWork++
+                    streak++
+                }
+
+                Zone.HIGH -> {
+                    state.above++
+                    streak = 0
+                }
+
+                else -> {
+                    streak = 0
+                }
             }
         }
         recentStrokes.addLast(GuidedStroke(stroke.timeSec, stroke.watts, stroke.spm, stroke.stepIndex, zone))
@@ -732,8 +821,12 @@ class WorkoutEngine(
         var startM: Double? = null
         var endSec: Double? = null
         var endM: Double? = null
+        var strokes = 0
+        var strokeWatts = 0.0
+        var strokeSpm = 0.0
         var judged = 0
         var inChannel = 0
+        var above = 0
         val recent = ArrayDeque<StrokeValues>()
         var hadInChannel = false
         var slippingPending = false

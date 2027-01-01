@@ -21,6 +21,7 @@ import io.a6.rowingbridge.workout.GuideState
 import io.a6.rowingbridge.workout.Reading
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutEngine
+import io.a6.rowingbridge.workout.WorkoutRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,7 @@ sealed interface Phase {
     class Finished(
         val result: SessionResult,
         val recording: Recording?,
+        val workout: WorkoutRecord? = null,
     ) : Phase
 }
 
@@ -83,7 +85,7 @@ class Bridge(
     private val openStick: () -> AntLink,
     /** Keeps the process running while there is a session. */
     private val keepAlive: (Boolean) -> Unit,
-    private val saveSession: (SessionResult) -> Unit,
+    private val saveSession: (SessionResult, WorkoutRecord?) -> Unit,
     private val background: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private enum class Broadcast { OFF, ON_AIR, FAILED }
@@ -167,8 +169,9 @@ class Bridge(
         phaseState.value =
             if (phase.value is Phase.Live) {
                 val result = session.tracker.finish()
-                saveSession(result)
-                Phase.Finished(result, session.recorder?.finish(session.source))
+                val workout = if (session.tracker.started) session.engine?.record() else null
+                saveSession(result, workout)
+                Phase.Finished(result, session.recorder?.finish(session.source), workout)
             } else {
                 Phase.Setup()
             }

@@ -3,6 +3,8 @@ package io.a6.rowingbridge
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.a6.rowingbridge.ant.AntConfig
+import io.a6.rowingbridge.session.SessionStore
+import io.a6.rowingbridge.workout.WorkoutRecord
 import io.a6.rowingbridge.workout.WorkoutType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +35,17 @@ data class Planning(
         const val ADJUST_STEP = 3
     }
 }
+
+/** The next targets start from the ones that were rowed, which already include the adjustment. */
+fun Planning.afterWorkoutSaved(
+    record: WorkoutRecord?,
+    timeSec: Double,
+): Planning =
+    if (record != null && timeSec >= SessionStore.MIN_SESSION_SEC) {
+        copy(adjustments = adjustments - record.type)
+    } else {
+        this
+    }
 
 /** The rower that is connected to without asking. */
 data class KnownRower(

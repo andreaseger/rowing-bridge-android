@@ -8,12 +8,14 @@ import io.a6.rowingbridge.rower.FoundRower
 import io.a6.rowingbridge.rower.RowerLink
 import io.a6.rowingbridge.rower.SmartRow
 import io.a6.rowingbridge.session.SessionResult
+import io.a6.rowingbridge.workout.Abilities
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.Step
 import io.a6.rowingbridge.workout.StepEnd
 import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.Target
 import io.a6.rowingbridge.workout.Workout
+import io.a6.rowingbridge.workout.WorkoutRecord
 import io.a6.rowingbridge.workout.WorkoutType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -92,7 +94,7 @@ class BridgeTest {
 
     private val rowers = mutableListOf<FakeRower>()
     private val sticks = mutableListOf<FakeStick>()
-    private val saved = mutableListOf<SessionResult>()
+    private val saved = mutableListOf<Pair<SessionResult, WorkoutRecord?>>()
     private val stickState = MutableStateFlow(StickState.READY)
     private val settings = MutableStateFlow(Settings(rower = KnownRower("address", "SmartRow 1")))
     private var connectError: IOException? = null
@@ -114,7 +116,7 @@ class BridgeTest {
             stick = stickState,
             openStick = { FakeStick().also(sticks::add) },
             keepAlive = { keptAlive = it },
-            saveSession = { saved += it },
+            saveSession = { result, workout -> saved += result to workout },
             background = StandardTestDispatcher(testScheduler),
         )
 
@@ -140,6 +142,7 @@ class BridgeTest {
                 Step(StepKind.WORK, StepEnd.Distance(100.0), Target(150.0, 24)),
                 Step(StepKind.COOLDOWN, StepEnd.Distance(150.0), Target(80.0, 18)),
             ),
+            Abilities(150.0, 220.0),
         )
 
     @Test
@@ -203,8 +206,52 @@ class BridgeTest {
             bridge.stop()
 
             val finished = bridge.phase.value as Phase.Finished
-            assertEquals(listOf(finished.result), saved)
-            assertEquals(100.0, saved.single().distanceM, 0.0)
+            assertEquals(listOf(finished.result), saved.map { it.first })
+            assertEquals(100.0, saved.single().first.distanceM, 0.0)
+            assertNull(saved.single().second)
+            assertNull(finished.workout)
+        }
+
+    @Test
+    fun `hands a guided workout record to the finish screen and the store`() =
+        runTest {
+            val bridge = bridge()
+            val workout = testWorkout()
+            bridge.start(workout = workout)
+            advanceTimeBy(1001)
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(60, 7)
+            advanceTimeBy(250)
+
+            bridge.stop()
+
+            val finished = bridge.phase.value as Phase.Finished
+            val record = finished.workout
+            assertNotNull(record)
+            assertEquals(workout.type, record!!.type)
+            assertEquals(workout.goal, record.goal)
+            assertEquals(workout.abilities, record.abilities)
+            assertEquals(1, record.plannedWorkSteps)
+            assertTrue(record.steps.isNotEmpty())
+            assertFalse(record.steps.all { it.complete })
+            assertEquals(finished.result, saved.single().first)
+            assertEquals(record, saved.single().second)
+        }
+
+    @Test
+    fun `a guided workout with nothing rowed has no record`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start(workout = testWorkout())
+            advanceTimeBy(1001)
+            assertEquals(Phase.Live, bridge.phase.value)
+
+            bridge.stop()
+
+            val finished = bridge.phase.value as Phase.Finished
+            assertNull(finished.workout)
+            assertNull(saved.single().second)
         }
 
     @Test
