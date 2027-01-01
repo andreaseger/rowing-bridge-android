@@ -81,7 +81,9 @@ fun GuidedGauge(
 
             else -> {
                 val zone = rateBandZone(view.spm, state.step.target.spm)
-                if (zone == Zone.NONE) palette.ink else zoneColor(zone, state.step, palette)
+                // A lower rate than asked is fine while it is meant to be easy.
+                val allowed = if (zone == Zone.LOW && state.step.kind != StepKind.WORK) Zone.IN else zone
+                zoneColor(allowed, state.step, palette)
             }
         }
     val powerColor =
