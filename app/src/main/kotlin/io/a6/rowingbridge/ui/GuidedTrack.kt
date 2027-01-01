@@ -41,6 +41,7 @@ import io.a6.rowingbridge.Zone
 import io.a6.rowingbridge.workout.GuideState
 import io.a6.rowingbridge.workout.Nudge
 import io.a6.rowingbridge.workout.StepKind
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.max
 
@@ -57,9 +58,11 @@ fun GuidedTrack(
     val frameNanos = remember { mutableLongStateOf(0L) }
     val animation = remember { TrackAnimation() }
     animation.state = state
+    val scene = remember(state) { TrackScene(state) }
     LaunchedEffect(Unit) {
         while (isActive) {
             withFrameNanos { frameNanos.longValue = it }
+            delay(FRAME_PAUSE_MS)
         }
     }
     Box(
@@ -85,10 +88,22 @@ fun GuidedTrack(
                 } else {
                     0.0
                 }
-            drawTrack(current, current.timeSec + offset, guideBy, measurer, palette)
+            drawTrack(scene, current.timeSec + offset, guideBy, measurer, palette)
         }
         NudgeOverlay(state, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** The track moves about a pixel in this time, so more frames would only cost battery. */
+private const val FRAME_PAUSE_MS = 60L
+
+/** Everything that stays the same between two readings. */
+private class TrackScene(
+    val state: GuideState,
+) {
+    val axis = trackAxis(state.workout)
+    val steps = trackSteps(state, state.timeSec)
+    val goalSec = trackGoalSec(state, steps)
 }
 
 private class TrackAnimation {
@@ -146,7 +161,7 @@ private fun trackDescription(state: GuideState): String {
 }
 
 private fun DrawScope.drawTrack(
-    state: GuideState,
+    scene: TrackScene,
     nowSec: Double,
     guideBy: GuideBy,
     measurer: TextMeasurer,
@@ -155,9 +170,10 @@ private fun DrawScope.drawTrack(
     val sx = size.width / TRACK_WIDTH
     val sy = size.height / TRACK_HEIGHT
     val u = minOf(sx, sy)
-    val axis = trackAxis(state.workout)
-    val steps = trackSteps(state, state.timeSec)
-    val goalSec = trackGoalSec(state, steps)
+    val state = scene.state
+    val axis = scene.axis
+    val steps = scene.steps
+    val goalSec = scene.goalSec
 
     fun textStyle(
         px: Float,
