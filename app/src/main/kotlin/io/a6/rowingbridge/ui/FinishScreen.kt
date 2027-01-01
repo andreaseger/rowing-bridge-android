@@ -347,7 +347,7 @@ private fun IntervalRow(
         Cell("$number", 0.45f, palette.muted, TextAlign.Start)
         Cell(target, 1.1f)
         Cell(actual, 1.1f)
-        Cell(formatDecimal(step.avgSpm), 0.7f, palette.rate)
+        Cell(if (step.avgSpm > 0.0) formatDecimal(step.avgSpm) else "–", 0.7f, palette.rate)
         Cell(share, 0.8f)
     }
 }
