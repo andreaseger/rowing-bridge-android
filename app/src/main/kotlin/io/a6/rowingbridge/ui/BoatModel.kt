@@ -11,7 +11,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 const val BOAT_UNITS_PER_M = 9f
-const val BOAT_LENGTH = 150f
+const val BOAT_LENGTH = 200f
 const val BOAT_EDGE_MARGIN = 16f
 const val BOAT_CENTER_X = TRACK_WIDTH / 2f
 const val BOAT_MAX_HALF_OFFSET = BOAT_CENTER_X - BOAT_LENGTH / 2f - BOAT_EDGE_MARGIN
@@ -50,7 +50,7 @@ fun countdownPaceBoat(state: GuideState): Boolean =
 fun showsPaceBoat(state: GuideState): Boolean = paceBoatGap(state) != null || countdownPaceBoat(state)
 
 fun boatGapText(gapM: Double): String {
-    if (abs(gapM) < 1.0) return "level"
+    if (abs(gapM) < 1.0) return "Level"
     val meters = abs(gapM).roundToInt()
     return if (gapM > 0) "$meters m ahead" else "$meters m behind"
 }

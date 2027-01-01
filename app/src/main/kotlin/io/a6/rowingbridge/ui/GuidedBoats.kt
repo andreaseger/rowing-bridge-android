@@ -26,9 +26,9 @@ private const val BOAT_UPPER_Y = 200f
 private const val BOAT_LOWER_Y = 360f
 private const val BOAT_MID_Y = (BOAT_UPPER_Y + BOAT_LOWER_Y) / 2f
 private const val BOAT_DIVIDER_Y = BOAT_MID_Y
-private const val BOAT_HULL_HALF_WIDTH = 10f
+private const val BOAT_HULL_HALF_WIDTH = 15f
 private const val BOAT_BUOY_SPACING_M = 10.0
-private const val BOAT_LABEL_GAP = 62f
+private const val BOAT_LABEL_GAP = 74f
 
 /** A race against a pace boat on two lanes, seen from above. */
 @Composable
@@ -54,7 +54,7 @@ private fun boatDescription(state: GuideState): String {
         }
 
         gap != null -> {
-            "$base, ${boatGapText(gap)} of pace boat"
+            "$base, ${boatGapText(gap).lowercase()}, pace boat"
         }
 
         countdownPaceBoat(state) -> {
@@ -124,7 +124,7 @@ private fun DrawScope.drawBoats(
     for (index in firstBuoy..lastBuoy) {
         val buoyM = index * BOAT_BUOY_SPACING_M
         val x = rowerX + ((buoyM - rowerDistance) * BOAT_UNITS_PER_M).toFloat()
-        drawCircle(palette.trackMajor, 3.5f * u, Offset(x * sx, BOAT_DIVIDER_Y * sy))
+        drawCircle(palette.trackMajor, 4.5f * u, Offset(x * sx, BOAT_DIVIDER_Y * sy))
     }
 
     val finishM = finishLineAheadM(state)
@@ -140,7 +140,7 @@ private fun DrawScope.drawBoats(
     if (pacePresent) {
         val paceStep = if (countdown) state.next ?: state.step else state.step
         val pacePhase = oarPhase(nowSec, 0.0, paceStep.target.spm.toDouble())
-        drawScull(paceX, BOAT_UPPER_Y, palette.trackMajor, pacePhase, path, palette, sx, sy, u)
+        drawScull(paceX, BOAT_UPPER_Y, palette.muted, pacePhase, path, palette, sx, sy, u)
         label(
             measurer,
             "pace boat",
@@ -180,7 +180,7 @@ private fun DrawScope.drawBoats(
     val topText: String
     val topColor: Color
     if (pacePresent) {
-        topText = boatGapText(gap)
+        topText = if (countdown) "Get ready" else boatGapText(gap)
         topColor =
             when {
                 abs(gap) < 1.0 -> palette.ink
@@ -214,43 +214,43 @@ private fun DrawScope.drawScull(
     u: Float,
 ) {
     val angle = sin(phase * 2f * PI.toFloat()) * 0.65f
-    val reachX = sin(angle) * 30f
-    val reachY = cos(angle) * 34f
+    val reachX = sin(angle) * 42f
+    val reachY = cos(angle) * 46f
     val lockX = x + 8f
     drawLine(
         color,
         Offset(lockX * sx, (y - 5f) * sy),
         Offset((lockX + reachX) * sx, (y - reachY) * sy),
-        3f * u,
+        4.5f * u,
         StrokeCap.Round,
     )
     drawLine(
         color,
         Offset(lockX * sx, (y + 5f) * sy),
         Offset((lockX + reachX) * sx, (y + reachY) * sy),
-        3f * u,
+        4.5f * u,
         StrokeCap.Round,
     )
     val half = BOAT_LENGTH / 2f
     path.reset()
     path.moveTo((x - half) * sx, y * sy)
     path.cubicTo(
-        (x - 50f) * sx,
+        (x - 66f) * sx,
         (y - BOAT_HULL_HALF_WIDTH) * sy,
-        (x + 45f) * sx,
+        (x + 60f) * sx,
         (y - BOAT_HULL_HALF_WIDTH) * sy,
         (x + half) * sx,
         y * sy,
     )
     path.cubicTo(
-        (x + 45f) * sx,
+        (x + 60f) * sx,
         (y + BOAT_HULL_HALF_WIDTH) * sy,
-        (x - 50f) * sx,
+        (x - 66f) * sx,
         (y + BOAT_HULL_HALF_WIDTH) * sy,
         (x - half) * sx,
         y * sy,
     )
     path.close()
     drawPath(path, color)
-    drawCircle(palette.ink, 4f * u, Offset((x - 12f) * sx, y * sy))
+    drawCircle(palette.ink, 6f * u, Offset((x - 12f) * sx, y * sy))
 }

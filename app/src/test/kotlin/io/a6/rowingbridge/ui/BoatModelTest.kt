@@ -54,13 +54,13 @@ class BoatModelTest {
 
     @Test
     fun `gap is level within a metre`() {
-        assertEquals("level", boatGapText(0.0))
-        assertEquals("level", boatGapText(0.9))
-        assertEquals("level", boatGapText(-0.9))
+        assertEquals("Level", boatGapText(0.0))
+        assertEquals("Level", boatGapText(0.9))
+        assertEquals("Level", boatGapText(-0.9))
         assertEquals("1 m ahead", boatGapText(1.0))
         assertEquals("3 m behind", boatGapText(-3.4))
         val level = workState(timeSec = 10.0, distanceM = 10.0 * paceSpeed + 0.5)
-        assertEquals("level", boatGapText(paceBoatGap(level)!!))
+        assertEquals("Level", boatGapText(paceBoatGap(level)!!))
     }
 
     @Test
@@ -68,7 +68,7 @@ class BoatModelTest {
         val state =
             workState(timeSec = 50.0, distanceM = 420.0, startSec = 50.0, startM = 420.0)
         assertEquals(0.0, paceBoatGap(state)!!, 1e-9)
-        assertEquals("level", boatGapText(paceBoatGap(state)!!))
+        assertEquals("Level", boatGapText(paceBoatGap(state)!!))
     }
 
     @Test
