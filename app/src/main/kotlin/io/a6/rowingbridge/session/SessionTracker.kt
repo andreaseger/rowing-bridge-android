@@ -36,8 +36,10 @@ class SessionTracker {
         private set
     private var kcal = 0.0
     private var paceSec = 0.0
-    private var spm = 0.0
-    private var watts = 0.0
+    var spm = 0.0
+        private set
+    var watts = 0.0
+        private set
     private var strokeLengthM = 0.0
     private var lastMoveSec = 0.0
 

@@ -8,6 +8,13 @@ import io.a6.rowingbridge.rower.FoundRower
 import io.a6.rowingbridge.rower.RowerLink
 import io.a6.rowingbridge.rower.SmartRow
 import io.a6.rowingbridge.session.SessionResult
+import io.a6.rowingbridge.workout.Goal
+import io.a6.rowingbridge.workout.Step
+import io.a6.rowingbridge.workout.StepEnd
+import io.a6.rowingbridge.workout.StepKind
+import io.a6.rowingbridge.workout.Target
+import io.a6.rowingbridge.workout.Workout
+import io.a6.rowingbridge.workout.WorkoutType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -22,6 +29,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -121,6 +130,17 @@ class BridgeTest {
         meters: Int,
         strokes: Int,
     ) = send(meters * 250L, "f000000 392", "d%05d22 %04d".format(meters, strokes))
+
+    private fun testWorkout() =
+        Workout(
+            WorkoutType.REPEATS_500,
+            Goal.Distance(300),
+            listOf(
+                Step(StepKind.WARM_UP, StepEnd.Distance(50.0), Target(100.0, 20)),
+                Step(StepKind.WORK, StepEnd.Distance(100.0), Target(150.0, 24)),
+                Step(StepKind.COOLDOWN, StepEnd.Distance(150.0), Target(80.0, 18)),
+            ),
+        )
 
     @Test
     fun `finds the known rower, survives a lost connection and finishes`() =
@@ -312,5 +332,87 @@ class BridgeTest {
             advanceTimeBy(100)
             assertEquals(KnownRower("new", "FTMS"), settings.value.rower)
             assertEquals(Phase.Live, bridge.phase.value)
+        }
+
+    @Test
+    fun `a workout publishes guide states that advance and does not end at the goal`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start(workout = testWorkout())
+            advanceTimeBy(1001)
+            assertEquals(Phase.Live, bridge.phase.value)
+            val initial = bridge.guide.value
+            assertNotNull(initial)
+            assertEquals(0, initial!!.stepIndex)
+            assertEquals(0.0, initial.timeSec, 0.0)
+
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(60, 7)
+            advanceTimeBy(250)
+            val first = bridge.guide.value!!
+            assertTrue(first.timeSec > 0.0)
+            assertEquals(1, first.stepIndex)
+
+            rowers.single().rowTo(160, 20)
+            advanceTimeBy(250)
+            val second = bridge.guide.value!!
+            assertTrue(second.timeSec > first.timeSec)
+            assertTrue(second.stepIndex >= 2)
+
+            rowers.single().rowTo(500, 60)
+            advanceTimeBy(250)
+            val finished = bridge.guide.value!!
+            assertTrue(finished.finished)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertEquals(AntStatus.ON_AIR, bridge.ant.value)
+            assertFalse("the stick must stay on air", sticks.single().finished)
+            assertFalse(sticks.single().closed)
+            assertEquals(500.0, bridge.live.value.distanceM, 0.0)
+            advanceTimeBy(2000)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertEquals(AntStatus.ON_AIR, bridge.ant.value)
+            assertFalse(sticks.single().finished)
+            assertTrue(bridge.guide.value!!.finished)
+
+            bridge.stop()
+            advanceTimeBy(1500)
+            assertTrue(sticks.single().finished)
+        }
+
+    @Test
+    fun `losing the connection keeps the same workout engine`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start(workout = testWorkout())
+            advanceTimeBy(1001)
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(60, 7)
+            advanceTimeBy(250)
+            val before = bridge.guide.value!!
+            rowers.single().loseConnection()
+            advanceTimeBy(6500)
+            assertTrue(bridge.rowerConnected.value)
+            rowers.last().rowTo(160, 20)
+            advanceTimeBy(250)
+            val after = bridge.guide.value!!
+            assertTrue(after.timeSec > before.timeSec)
+            assertTrue(after.stepIndex >= before.stepIndex)
+        }
+
+    @Test
+    fun `a session without a workout has no guide`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(1001)
+            assertNull(bridge.guide.value)
+            rowers.single().rowTo(0, 0)
+            rowers.single().rowTo(4, 1)
+            rowers.single().rowTo(100, 10)
+            advanceTimeBy(500)
+            assertEquals(Phase.Live, bridge.phase.value)
+            assertNull(bridge.guide.value)
         }
 }

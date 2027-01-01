@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.a6.rowingbridge.AntStatus
 import io.a6.rowingbridge.Settings
@@ -61,6 +62,39 @@ import kotlinx.coroutines.launch
 private val LANDSCAPE_HEIGHT = 640.dp
 private val PORTRAIT_HEIGHT = 1280.dp
 
+internal class ScreenFit(
+    val landscape: Boolean,
+    val tablet: Boolean,
+    val scale: Float,
+)
+
+internal fun screenFit(
+    maxWidth: Dp,
+    maxHeight: Dp,
+): ScreenFit {
+    val landscape = maxWidth > maxHeight
+    val tabletScale = maxHeight / if (landscape) LANDSCAPE_HEIGHT else PORTRAIT_HEIGHT
+    val tablet =
+        minOf(maxWidth, maxHeight) >= 500.dp && maxWidth / tabletScale >= if (landscape) 832.dp else 700.dp
+    return ScreenFit(landscape, tablet, if (tablet) tabletScale else 1f)
+}
+
+/** Tablets of the same size report different densities, which must not change what fits. */
+@Composable
+internal fun ProvideTabletScale(
+    fit: ScreenFit,
+    content: @Composable () -> Unit,
+) {
+    val screenDensity = LocalDensity.current
+    val density =
+        if (fit.tablet) {
+            Density(screenDensity.density * fit.scale, screenDensity.fontScale)
+        } else {
+            screenDensity
+        }
+    CompositionLocalProvider(LocalDensity provides density, content = content)
+}
+
 /** Made to be read from the rowing seat and never touched; tablets get the extra panels. */
 @Composable
 fun LiveScreen(
@@ -76,22 +110,17 @@ fun LiveScreen(
         .background(palette.background)
         .windowInsetsPadding(WindowInsets.displayCutout),
 ) {
-    val landscape = maxWidth > maxHeight
-    val tabletScale = maxHeight / if (landscape) LANDSCAPE_HEIGHT else PORTRAIT_HEIGHT
-    val tablet =
-        minOf(maxWidth, maxHeight) >= 500.dp && maxWidth / tabletScale >= if (landscape) 832.dp else 700.dp
-    val scale = if (tablet) tabletScale else 1f
+    val fit = screenFit(maxWidth, maxHeight)
+    val landscape = fit.landscape
+    val tablet = fit.tablet
     // Never more than about half the height, so the panels keep their space.
-    val gaugeSize = minOf(maxWidth, maxHeight * if (tablet) 0.45f else 0.52f) / scale
+    val gaugeSize = minOf(maxWidth, maxHeight * if (tablet) 0.45f else 0.52f) / fit.scale
 
     val lights = @Composable { StatusLights(rowerConnected, ant, settings.record, onAllowStick) }
     val gauge = @Composable { modifier: Modifier ->
         LiveGauge(view, settings.targets, settings.lapMeters, modifier.padding(4.dp))
     }
-    // Tablets of the same size report different densities, which must not change what fits.
-    val screenDensity = LocalDensity.current
-    val density = if (tablet) Density(screenDensity.density * scale, screenDensity.fontScale) else screenDensity
-    CompositionLocalProvider(LocalDensity provides density) {
+    ProvideTabletScale(fit) {
         if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -179,7 +208,7 @@ private fun StatTiles(
 }
 
 @Composable
-private fun StatusLights(
+internal fun StatusLights(
     rowerConnected: Boolean,
     ant: AntStatus,
     recording: Boolean,
@@ -210,7 +239,7 @@ private const val HOLD_MS = 1500L
 
 /** Has to be held, so a stray touch can't end the session. */
 @Composable
-private fun HoldToStop(
+internal fun HoldToStop(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

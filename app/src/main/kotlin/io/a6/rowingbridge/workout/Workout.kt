@@ -66,3 +66,23 @@ fun paceToWatts(pace: Double): Double =
     } else {
         WATTS_PER_PACE_CUBE / Math.pow(pace / PACE_METERS, 3.0)
     }
+
+/** How far from its target a step tolerates [measure], in the same unit as that measure. */
+fun tolerance(
+    step: Step,
+    measure: Measure = step.judgedBy,
+): Double =
+    when (measure) {
+        Measure.RATE -> {
+            WorkoutEngine.RATE_TOLERANCE
+        }
+
+        Measure.POWER -> {
+            step.target.watts *
+                if (step.kind == StepKind.WORK) {
+                    WorkoutEngine.WORK_POWER_TOLERANCE
+                } else {
+                    WorkoutEngine.OTHER_POWER_TOLERANCE
+                }
+        }
+    }

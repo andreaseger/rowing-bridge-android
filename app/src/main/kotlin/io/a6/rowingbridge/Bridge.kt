@@ -17,6 +17,10 @@ import io.a6.rowingbridge.session.Recorder
 import io.a6.rowingbridge.session.Recording
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionTracker
+import io.a6.rowingbridge.workout.GuideState
+import io.a6.rowingbridge.workout.Reading
+import io.a6.rowingbridge.workout.Workout
+import io.a6.rowingbridge.workout.WorkoutEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +94,9 @@ class Bridge(
     private val liveState = MutableStateFlow(LiveView())
     val live = liveState.asStateFlow()
 
+    private val guideState = MutableStateFlow<GuideState?>(null)
+    val guide = guideState.asStateFlow()
+
     private val rowerConnectedState = MutableStateFlow(false)
     val rowerConnected = rowerConnectedState.asStateFlow()
 
@@ -104,8 +111,11 @@ class Bridge(
 
     private class Session(
         val recorder: Recorder?,
+        workout: Workout?,
     ) {
         val tracker = SessionTracker()
+        val engine = workout?.let(::WorkoutEngine)
+        var guide: GuideState? = engine?.update(Reading(0.0, 0.0, 0, 0.0, 0.0))
         var source = ""
 
         /** Read by the ANT+ broadcast on another thread. */
@@ -120,14 +130,18 @@ class Bridge(
         }
 
     /** Starts with a rower that was just picked, or else searches for the last one. */
-    fun start(picked: FoundRower? = null) {
+    fun start(
+        picked: FoundRower? = null,
+        workout: Workout? = null,
+    ) {
         if (phase.value !is Phase.Setup) return
         if (picked != null) rememberRower(KnownRower(picked.address, picked.name))
         val rower = settings.value.rower ?: return
 
-        val session = Session(recorder = if (settings.value.record) Recorder() else null)
+        val session = Session(recorder = if (settings.value.record) Recorder() else null, workout = workout)
         this.session = session
         liveState.value = LiveView()
+        guideState.value = session.guide
         phaseState.value = Phase.Connecting(rower.name, found = picked != null)
         job =
             scope.launch {
@@ -149,6 +163,7 @@ class Bridge(
     fun stop() {
         val session = session ?: return
         this.session = null
+        guideState.value = null
         phaseState.value =
             if (phase.value is Phase.Live) {
                 val result = session.tracker.finish()
@@ -171,7 +186,7 @@ class Bridge(
     ): Nothing =
         coroutineScope {
             launch(background) { broadcast(session) }
-            launch { publishLive(session.tracker) }
+            launch { publishLive(session) }
             try {
                 stream(session, picked ?: find(rower))
             } finally {
@@ -179,12 +194,14 @@ class Bridge(
             }
         }
 
-    private suspend fun publishLive(tracker: SessionTracker) {
+    private suspend fun publishLive(session: Session) {
+        val tracker = session.tracker
         var published = tracker.version
         while (true) {
             if (tracker.version != published) {
                 published = tracker.version
                 liveState.value = tracker.live()
+                guideState.value = session.guide
             }
             delay(LIVE_INTERVAL_MS)
         }
@@ -245,6 +262,21 @@ class Bridge(
             when (event) {
                 is RowerEvent.Reading -> {
                     session.tracker.add(event.telemetry)
+                    session.engine?.let { engine ->
+                        val tracker = session.tracker
+                        if (tracker.started) {
+                            session.guide =
+                                engine.update(
+                                    Reading(
+                                        timeSec = tracker.elapsedSec,
+                                        distanceM = tracker.distanceM,
+                                        strokes = tracker.strokes,
+                                        watts = tracker.watts,
+                                        spm = tracker.spm,
+                                    ),
+                                )
+                        }
+                    }
                     session.equipment = equipmentData(session.tracker, event.telemetry)
                 }
 

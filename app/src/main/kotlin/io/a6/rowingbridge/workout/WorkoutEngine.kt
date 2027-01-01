@@ -62,6 +62,8 @@ data class GuideState(
     val nudge: Nudge?,
     val finished: Boolean,
     val secondsSinceFinish: Double,
+    val timeSec: Double,
+    val workout: Workout,
 )
 
 class WorkoutEngine(
@@ -287,15 +289,10 @@ class WorkoutEngine(
     ): Zone {
         val target = if (step.judgedBy == Measure.POWER) step.target.watts else step.target.spm.toDouble()
         val value = if (step.judgedBy == Measure.POWER) watts else spm
-        val tolerance =
-            if (step.judgedBy == Measure.RATE) {
-                RATE_TOLERANCE
-            } else {
-                target * if (step.kind == StepKind.WORK) WORK_POWER_TOLERANCE else OTHER_POWER_TOLERANCE
-            }
+        val allowed = tolerance(step)
         return when {
-            value < target - tolerance -> if (step.kind == StepKind.WORK) Zone.LOW else Zone.IN
-            value > target + tolerance -> Zone.HIGH
+            value < target - allowed -> if (step.kind == StepKind.WORK) Zone.LOW else Zone.IN
+            value > target + allowed -> Zone.HIGH
             else -> Zone.IN
         }
     }
@@ -712,6 +709,8 @@ class WorkoutEngine(
             nudge = shownNudge,
             finished = finished,
             secondsSinceFinish = if (finished) max(0.0, time - finishTime) else 0.0,
+            timeSec = time,
+            workout = workout,
         )
     }
 
