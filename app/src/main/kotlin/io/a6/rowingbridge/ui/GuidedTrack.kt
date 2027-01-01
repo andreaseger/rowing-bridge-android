@@ -244,7 +244,7 @@ private fun DrawScope.drawTrack(
         strokes.map { stroke ->
             val x = trackX(stroke.timeSec, nowSec) * sx
             val value = if (axis.rate) stroke.spm else stroke.watts
-            Offset(x, trackY(value, axis) * sy)
+            Offset(x, trackY(value.coerceIn(axis.min, axis.max), axis) * sy)
         }
     if (points.size > 1) {
         drawPath(linePath(points), palette.muted, alpha = 0.5f, style = Stroke(2f * u))
