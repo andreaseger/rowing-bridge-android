@@ -73,6 +73,7 @@ class BridgeTest {
 
     private class FakeStick : AntLink {
         val pages = mutableListOf<List<Int>>()
+        val incoming = Channel<ByteArray>(Channel.UNLIMITED)
         var closed = false
         var failing = false
 
@@ -85,7 +86,10 @@ class BridgeTest {
 
         val finished get() = pages.any { it[0] == Pages.GENERAL && it[7] shr 4 == 4 }
 
-        override suspend fun receive(): ByteArray = awaitCancellation()
+        override suspend fun receive(): ByteArray = incoming.receive()
+
+        fun heartRate(bpm: Int) =
+            incoming.trySend(AntMessage.encode(AntMessage.BROADCAST_DATA, 1, 0, 0, 0, 0, 0, 0, 0, bpm))
 
         override fun close() {
             closed = true
@@ -190,6 +194,34 @@ class BridgeTest {
                     .last()
                     .last() shr 4,
             )
+        }
+
+    @Test
+    fun `shows heart rate and clears it after five seconds of silence`() =
+        runTest {
+            val bridge = bridge()
+            bridge.start()
+            advanceTimeBy(1001)
+            assertEquals(Phase.Live, bridge.phase.value)
+
+            sticks.single().heartRate(142)
+            advanceTimeBy(500)
+            assertEquals(142, bridge.live.value.heartRate)
+            assertTrue(bridge.live.value.heartRateSeen)
+            advanceTimeBy(4000)
+            assertEquals(142, bridge.live.value.heartRate)
+            advanceTimeBy(1000)
+            assertNull(bridge.live.value.heartRate)
+            assertTrue(bridge.live.value.heartRateSeen)
+
+            stickState.value = StickState.MISSING
+            advanceTimeBy(3000)
+            stickState.value = StickState.READY
+            advanceTimeBy(3000)
+            assertEquals(2, sticks.size)
+            sticks.last().heartRate(155)
+            advanceTimeBy(500)
+            assertEquals(155, bridge.live.value.heartRate)
         }
 
     @Test

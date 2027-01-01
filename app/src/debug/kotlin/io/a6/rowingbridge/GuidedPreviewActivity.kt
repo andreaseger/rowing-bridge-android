@@ -31,6 +31,8 @@ import io.a6.rowingbridge.workout.stepTestWatts
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Debug-only preview of the guided screen at any moment of a simulated 5,000 m workout. */
 class GuidedPreviewActivity : ComponentActivity() {
@@ -112,7 +114,7 @@ private class PreviewSimulation(
     workout: Workout,
     private val slow: Boolean,
 ) {
-    private val tracker = SessionTracker()
+    private val tracker = SessionTracker().apply { heartRate = 140 }
     private val engine = WorkoutEngine(workout)
     private var guide = engine.update(Reading(0.0, 0.0, 0, 0.0, 0.0))
     private var timeSec = 0.0
@@ -159,6 +161,7 @@ private class PreviewSimulation(
             strokeClock -= 1.0
             strokes++
         }
+        tracker.heartRate = (140 + 25 * sin(timeSec / 20.0)).roundToInt()
         tracker.add(
             Telemetry(
                 timeMs = (timeSec * 1000).toLong(),
@@ -178,6 +181,7 @@ private class PreviewSimulation(
                         strokes = tracker.strokes,
                         watts = tracker.watts,
                         spm = tracker.spm,
+                        heartRate = tracker.heartRate,
                     ),
                 )
         }

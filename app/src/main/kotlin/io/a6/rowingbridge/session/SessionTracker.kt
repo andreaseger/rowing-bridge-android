@@ -5,6 +5,7 @@ import io.a6.rowingbridge.rower.Telemetry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -40,6 +41,15 @@ class SessionTracker {
         private set
     var watts = 0.0
         private set
+    var heartRate: Int? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                if (value != null) heartRateSeen = true
+                version++
+            }
+        }
+    private var heartRateSeen = false
     private var strokeLengthM = 0.0
     private var lastMoveSec = 0.0
 
@@ -128,6 +138,8 @@ class SessionTracker {
             avgSpm = if (elapsedSec >= 10) strokes / elapsedSec * 60 else 0.0,
             maxWatts = maxWatts?.value ?: 0.0,
             maxSpm = maxSpm?.value ?: 0.0,
+            heartRate = heartRate,
+            heartRateSeen = heartRateSeen,
             splits = splits.toList(),
             currentSplitPaceSec =
                 if (splitMeters >= 10) (elapsedSec - splitStartSec) / splitMeters * SPLIT_METERS else 0.0,
@@ -144,6 +156,7 @@ class SessionTracker {
         val allSplits = splits + listOfNotNull(partialSplit(timeSec))
         val fullSplits = splits.toList()
         val series = samples.takeWhile { it.timeSec <= timeSec }
+        val heartRates = series.mapNotNull { it.heartRate }
         val startMs = start?.timeMs ?: 0
         return SessionResult(
             startedAtMs = startMs,
@@ -163,6 +176,8 @@ class SessionTracker {
             maxSpm = maxSpm,
             steady = findSteadyStretch(series, sampleIntervalSec),
             samples = series,
+            avgHeartRate = heartRates.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
+            maxHeartRate = heartRates.maxOrNull(),
         )
     }
 
@@ -252,7 +267,7 @@ class SessionTracker {
 
     private fun addSamples() {
         while (nextSampleSec <= elapsedSec) {
-            samples += Sample(nextSampleSec, distanceM, paceSec.takeIf { it > 0 }, spm, watts)
+            samples += Sample(nextSampleSec, distanceM, paceSec.takeIf { it > 0 }, spm, watts, heartRate)
             nextSampleSec += sampleIntervalSec
             if (samples.size > MAX_SAMPLES) halveSamples()
         }
@@ -267,6 +282,12 @@ class SessionTracker {
                     paceSec = pair.mapNotNull { it.paceSec }.averageOrNull(),
                     spm = pair.map { it.spm }.average(),
                     watts = pair.map { it.watts }.average(),
+                    heartRate =
+                        pair
+                            .mapNotNull { it.heartRate }
+                            .takeIf { it.isNotEmpty() }
+                            ?.average()
+                            ?.roundToInt(),
                 )
             }
         sampleIntervalSec *= 2

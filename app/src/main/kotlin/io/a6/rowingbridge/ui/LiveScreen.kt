@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.a6.rowingbridge.AntStatus
 import io.a6.rowingbridge.Settings
 import io.a6.rowingbridge.Targets
@@ -116,7 +118,9 @@ fun LiveScreen(
     // Never more than about half the height, so the panels keep their space.
     val gaugeSize = minOf(maxWidth, maxHeight * if (tablet) 0.45f else 0.52f) / fit.scale
 
-    val lights = @Composable { StatusLights(rowerConnected, ant, settings.record, onAllowStick) }
+    val lights = @Composable {
+        StatusLights(rowerConnected, ant, settings.record, onAllowStick, view.heartRate, view.heartRateSeen && !tablet)
+    }
     val gauge = @Composable { modifier: Modifier ->
         LiveGauge(view, settings.targets, settings.lapMeters, modifier.padding(4.dp))
     }
@@ -139,7 +143,7 @@ fun LiveScreen(
                 gauge(Modifier.align(Alignment.CenterHorizontally).size(gaugeSize))
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     lights()
@@ -200,6 +204,7 @@ private fun StatTiles(
     modifier: Modifier,
 ) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     val tile = Modifier.weight(1f).fillMaxHeight()
+    if (view.heartRateSeen) StatTile("Heart", view.heartRate?.toString() ?: "–", tile, "bpm", palette.alert)
     StatTile("Strokes", "${view.strokes}", tile)
     StatTile("Avg SPM", formatDecimal(view.avgSpm), tile, color = palette.rate)
     StatTile("Length", formatDecimal(view.strokeLengthM, digits = 2), tile, "m")
@@ -213,6 +218,8 @@ internal fun StatusLights(
     ant: AntStatus,
     recording: Boolean,
     onAllowStick: () -> Unit,
+    heartRate: Int? = null,
+    heartRateSeen: Boolean = false,
 ) {
     Light(if (rowerConnected) palette.power else palette.alert, if (rowerConnected) "Rower" else "Pull to reconnect")
     when (ant) {
@@ -223,6 +230,14 @@ internal fun StatusLights(
         AntStatus.NEEDS_PERMISSION -> Light(palette.distance, "Allow ANT+", Modifier.clickable(onClick = onAllowStick))
     }
     if (recording) Light(palette.alert, "Rec")
+    if (heartRateSeen) {
+        Text(
+            "♥\uFE0E ${heartRate ?: "–"}", // FE0E: not as an emoji
+            color = palette.alert,
+            style = NumberStyle.copy(fontSize = 20.sp),
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

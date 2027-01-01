@@ -49,7 +49,16 @@ fun GuidedScreen(
     val guideView = settings.guideView
     GuidedBeeps(state, settings.beeps)
     val gaugeSize = minOf(maxWidth, maxHeight * if (fit.tablet) 0.45f else 0.40f) / fit.scale
-    val lights = @Composable { StatusLights(rowerConnected, ant, settings.record, onAllowStick) }
+    val lights = @Composable {
+        StatusLights(
+            rowerConnected,
+            ant,
+            settings.record,
+            onAllowStick,
+            view.heartRate,
+            view.heartRateSeen && !fit.tablet,
+        )
+    }
     val gauge = @Composable { modifier: Modifier ->
         GuidedGauge(state, view, guideBy, modifier.padding(4.dp))
     }
@@ -183,7 +192,7 @@ private fun PhonePortrait(
     Box(Modifier.fillMaxWidth().height(gaugeSize)) { gauge(Modifier.fillMaxSize()) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         lights()

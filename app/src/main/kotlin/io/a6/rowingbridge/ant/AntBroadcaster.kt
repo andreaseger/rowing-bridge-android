@@ -22,6 +22,7 @@ interface AntLink {
 class AntBroadcaster(
     private val link: AntLink,
     private val config: AntConfig,
+    private val onHeartRate: (Int) -> Unit,
     private val data: () -> EquipmentData,
 ) {
     private val serial = Random.nextInt()
@@ -49,8 +50,10 @@ class AntBroadcaster(
                     broadcast(page, finished)
                     delay(PERIOD_MS)
                 }
-                send(AntMessage.CLOSE_CHANNEL, CHANNEL)
-                send(AntMessage.UNASSIGN_CHANNEL, CHANNEL)
+                send(AntMessage.CLOSE_CHANNEL, HEART_RATE_CHANNEL)
+                send(AntMessage.UNASSIGN_CHANNEL, HEART_RATE_CHANNEL)
+                send(AntMessage.CLOSE_CHANNEL, ROWER_CHANNEL)
+                send(AntMessage.UNASSIGN_CHANNEL, ROWER_CHANNEL)
             } catch (_: IOException) {
                 // Unplugged: nothing left to release.
             }
@@ -65,13 +68,27 @@ class AntBroadcaster(
         send(AntMessage.SYSTEM_RESET, 0)
         delay(500)
         send(AntMessage.NETWORK_KEY, NETWORK, *key)
-        send(AntMessage.ASSIGN_CHANNEL, CHANNEL, MASTER, NETWORK)
+        send(AntMessage.ASSIGN_CHANNEL, ROWER_CHANNEL, ROWER_MASTER, NETWORK)
         val number = config.deviceNumber
-        send(AntMessage.CHANNEL_ID, CHANNEL, number and 0xff, number shr 8, DEVICE_TYPE_FE, TRANSMISSION_TYPE)
-        send(AntMessage.CHANNEL_FREQUENCY, CHANNEL, FREQUENCY)
-        send(AntMessage.CHANNEL_PERIOD, CHANNEL, PERIOD and 0xff, PERIOD shr 8)
+        send(
+            AntMessage.CHANNEL_ID,
+            ROWER_CHANNEL,
+            number and 0xff,
+            number shr 8,
+            DEVICE_TYPE_FE,
+            ROWER_TRANSMISSION_TYPE,
+        )
+        send(AntMessage.CHANNEL_FREQUENCY, ROWER_CHANNEL, FREQUENCY)
+        send(AntMessage.CHANNEL_PERIOD, ROWER_CHANNEL, ROWER_PERIOD and 0xff, ROWER_PERIOD shr 8)
         send(AntMessage.TX_POWER, 0, TX_POWER_0_DBM)
-        send(AntMessage.OPEN_CHANNEL, CHANNEL)
+        send(AntMessage.OPEN_CHANNEL, ROWER_CHANNEL)
+        send(AntMessage.ASSIGN_CHANNEL, HEART_RATE_CHANNEL, SLAVE, NETWORK)
+        send(AntMessage.CHANNEL_ID, HEART_RATE_CHANNEL, 0, 0, DEVICE_TYPE_HR, HEART_RATE_TRANSMISSION_TYPE)
+        send(AntMessage.CHANNEL_FREQUENCY, HEART_RATE_CHANNEL, FREQUENCY)
+        send(AntMessage.CHANNEL_PERIOD, HEART_RATE_CHANNEL, HEART_RATE_PERIOD and 0xff, HEART_RATE_PERIOD shr 8)
+        send(AntMessage.SEARCH_TIMEOUT, HEART_RATE_CHANNEL, 0)
+        send(AntMessage.LOW_PRIORITY_SEARCH_TIMEOUT, HEART_RATE_CHANNEL, 255)
+        send(AntMessage.OPEN_CHANNEL, HEART_RATE_CHANNEL)
     }
 
     private suspend fun transmit(): Nothing {
@@ -98,6 +115,21 @@ class AntBroadcaster(
         payload: IntArray,
     ) {
         if (id != AntMessage.BROADCAST_DATA && id != AntMessage.ACKNOWLEDGED_DATA) return
+        if (payload.isEmpty()) return
+        when (payload[0]) {
+            ROWER_CHANNEL -> {
+                onRowerMessage(payload)
+            }
+
+            HEART_RATE_CHANNEL -> {
+                if (payload.size < 9) return
+                val heartRate = payload[8]
+                if (heartRate > 0) onHeartRate(heartRate)
+            }
+        }
+    }
+
+    private fun onRowerMessage(payload: IntArray) {
         if (payload.size < 9 || payload[1] != PAGE_REQUEST || payload[8] != REQUEST_DATA_PAGE) return
         val page = payload[7]
         if (Pages.build(page, EquipmentData(), config, serial) == null) return
@@ -113,7 +145,7 @@ class AntBroadcaster(
         data: EquipmentData,
     ) {
         val content = Pages.build(page, data, config, serial) ?: return
-        send(AntMessage.BROADCAST_DATA, CHANNEL, *content)
+        send(AntMessage.BROADCAST_DATA, ROWER_CHANNEL, *content)
     }
 
     private suspend fun send(
@@ -123,13 +155,18 @@ class AntBroadcaster(
 
     private companion object {
         const val NETWORK = 0
-        const val CHANNEL = 0
-        const val MASTER = 0x10
+        const val ROWER_CHANNEL = 0
+        const val HEART_RATE_CHANNEL = 1
+        const val ROWER_MASTER = 0x10
+        const val SLAVE = 0x00
         const val DEVICE_TYPE_FE = 0x11
-        const val TRANSMISSION_TYPE = 0x05
+        const val DEVICE_TYPE_HR = 0x78
+        const val ROWER_TRANSMISSION_TYPE = 0x05
+        const val HEART_RATE_TRANSMISSION_TYPE = 0x00
         const val TX_POWER_0_DBM = 0x03
         const val FREQUENCY = 57 // 2457 MHz
-        const val PERIOD = 8192 // of 32768 Hz: 4 Hz
+        const val ROWER_PERIOD = 8192 // of 32768 Hz: 4 Hz
+        const val HEART_RATE_PERIOD = 8070 // of 32768 Hz: about 4 Hz
         const val PERIOD_MS = 250L
         const val PAGE_REQUEST = 70
         const val REQUEST_DATA_PAGE = 1

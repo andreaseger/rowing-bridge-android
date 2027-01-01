@@ -50,7 +50,67 @@ class SessionStoreTest {
         store.save(SavedSession(result))
 
         assertEquals(listOf(SavedSession(result)), store.load())
-        assertTrue(File(directory, "${result.startedAtMs}.json.gz").isFile)
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        assertTrue(file.isFile)
+        val json = readJson(file)
+        assertFalse(json.has("avgHeartRate"))
+        assertFalse(json.has("maxHeartRate"))
+        assertEquals(5, json.getJSONArray("samples").getJSONArray(0).length())
+    }
+
+    @Test
+    fun `round trips heart rate`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val withHeartRate =
+            result.copy(
+                avgHeartRate = 148,
+                maxHeartRate = 172,
+                samples =
+                    result.samples.mapIndexed { index, sample ->
+                        if (index % 2 == 0) sample.copy(heartRate = 130 + index % 40) else sample
+                    },
+            )
+
+        store.save(SavedSession(withHeartRate))
+
+        val json = readJson(File(directory, "${result.startedAtMs}.json.gz"))
+        assertEquals(148, json.getInt("avgHeartRate"))
+        assertEquals(172, json.getInt("maxHeartRate"))
+        val samples = json.getJSONArray("samples")
+        assertEquals(6, samples.getJSONArray(0).length())
+        assertEquals(5, samples.getJSONArray(1).length())
+        assertEquals(withHeartRate, store.load().single().result)
+    }
+
+    @Test
+    fun `old files without heart rate fields still load`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val withHeartRate =
+            result.copy(
+                avgHeartRate = 148,
+                maxHeartRate = 172,
+                samples = result.samples.map { it.copy(heartRate = 150) },
+            )
+        store.save(SavedSession(withHeartRate))
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        val json = readJson(file)
+        json.remove("avgHeartRate")
+        json.remove("maxHeartRate")
+        val samples = json.getJSONArray("samples")
+        for (index in 0 until samples.length()) {
+            val sample = samples.getJSONArray(index)
+            while (sample.length() > 5) sample.remove(sample.length() - 1)
+        }
+        writeJson(file, json)
+
+        val loaded = store.load().single().result
+        assertNull(loaded.avgHeartRate)
+        assertNull(loaded.maxHeartRate)
+        assertTrue(loaded.samples.all { it.heartRate == null })
     }
 
     @Test

@@ -138,6 +138,7 @@ fun GuidedStatTiles(
     modifier: Modifier = Modifier,
 ) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     val tile = Modifier.weight(1f).fillMaxHeight()
+    if (view.heartRateSeen) StatTile("Heart", view.heartRate?.toString() ?: "–", tile, "bpm", palette.alert)
     StatTile("Time", formatElapsed(view.elapsedSec), tile)
     StatTile("Distance", formatMeters(view.distanceM), tile, "m")
     StatTile("Avg pace", formatPace(view.avgPaceSec), tile)

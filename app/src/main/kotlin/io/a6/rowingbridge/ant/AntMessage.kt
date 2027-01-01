@@ -5,6 +5,7 @@ object AntMessage {
     const val UNASSIGN_CHANNEL = 0x41
     const val ASSIGN_CHANNEL = 0x42
     const val CHANNEL_PERIOD = 0x43
+    const val SEARCH_TIMEOUT = 0x44
     const val CHANNEL_FREQUENCY = 0x45
     const val NETWORK_KEY = 0x46
     const val TX_POWER = 0x47
@@ -14,6 +15,7 @@ object AntMessage {
     const val BROADCAST_DATA = 0x4e
     const val ACKNOWLEDGED_DATA = 0x4f
     const val CHANNEL_ID = 0x51
+    const val LOW_PRIORITY_SEARCH_TIMEOUT = 0x63
 
     private const val SYNC = 0xa4
 

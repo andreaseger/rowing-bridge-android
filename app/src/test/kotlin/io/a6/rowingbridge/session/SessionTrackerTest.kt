@@ -98,6 +98,38 @@ class SessionTrackerTest {
     }
 
     @Test
+    fun `records heart rate in samples and the result`() {
+        val tracker = SessionTracker()
+        tracker.add(reading(0.0, 0.0, 0))
+        for (s in 1..10) {
+            tracker.heartRate = if (s <= 5) 140 else 160
+            tracker.add(reading(s.toDouble(), s * 10.0, s))
+        }
+        tracker.heartRate = 180
+        tracker.add(reading(11.0, 100.0, 10))
+        val result = tracker.finish()
+        assertEquals(150, result.avgHeartRate)
+        assertEquals(160, result.maxHeartRate)
+        assertEquals(140, result.samples.first().heartRate)
+        assertEquals(160, result.samples.last().heartRate)
+        assertEquals(10, result.samples.size)
+    }
+
+    @Test
+    fun `keeps rounded heart rate when samples are halved`() {
+        val tracker = SessionTracker()
+        tracker.add(reading(0.0, 0.0, 0))
+        for (s in 1..15_000) {
+            tracker.heartRate = if (s % 2 == 1) 140 else 141
+            tracker.add(reading(s.toDouble(), s * 2.0, s))
+        }
+        val result = tracker.finish()
+        assertTrue(result.samples.size <= 14_400)
+        assertEquals(141, result.samples.first().heartRate)
+        assertEquals(141, result.maxHeartRate)
+    }
+
+    @Test
     fun `waits for the first stroke`() {
         val tracker = SessionTracker()
         tracker.add(reading(1.0, 0.0, 0))

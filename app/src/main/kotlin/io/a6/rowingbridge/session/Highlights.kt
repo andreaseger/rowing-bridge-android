@@ -1,6 +1,6 @@
 package io.a6.rowingbridge.session
 
-enum class Metric { PACE, SPM, WATTS }
+enum class Metric { PACE, SPM, WATTS, HEART_RATE }
 
 enum class HighlightKind { FASTEST_SPLIT, PEAK_POWER, MAX_RATE, STEADY }
 
