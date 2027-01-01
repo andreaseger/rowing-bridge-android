@@ -88,6 +88,7 @@ import io.a6.rowingbridge.workout.attempts
 import io.a6.rowingbridge.workout.benchmark
 import io.a6.rowingbridge.workout.changeFrom
 import io.a6.rowingbridge.workout.intervals
+import io.a6.rowingbridge.workout.maxHeartRate
 import io.a6.rowingbridge.workout.plan
 import io.a6.rowingbridge.workout.planTuningLine
 import io.a6.rowingbridge.workout.previousAttempt
@@ -135,10 +136,11 @@ fun PlanScreen(
     val planning = settings.planning
     val goal = planning.goal()
     var surpriseSeed by rememberSaveable { mutableStateOf(0L) }
+    val knownMaxHeartRate = maxHeartRate(coach, benchmarks)?.bpm
     val suggestions =
-        remember(coach, settings.targets.paceSec) {
+        remember(coach, settings.targets.paceSec, knownMaxHeartRate) {
             WorkoutType.entries.filterNot { it.benchmark }.associateWith { type ->
-                coach.suggest(type, settings.targets.paceSec)
+                coach.suggest(type, settings.targets.paceSec, knownMaxHeartRate)
             }
         }
     val plans =

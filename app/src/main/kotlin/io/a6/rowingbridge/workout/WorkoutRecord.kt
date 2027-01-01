@@ -26,4 +26,6 @@ data class StepRecord(
     val above: Double?,
     val avgWatts: Double,
     val avgSpm: Double,
+    val avgHeartRate: Int? = null,
+    val maxHeartRate: Int? = null,
 )

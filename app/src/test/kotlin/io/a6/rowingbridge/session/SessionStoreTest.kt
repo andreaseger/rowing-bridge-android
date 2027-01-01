@@ -431,6 +431,55 @@ class SessionStoreTest {
     }
 
     @Test
+    fun `round trips step heart rate`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val workout =
+            workoutRecord().let { record ->
+                record.copy(
+                    steps =
+                        record.steps.mapIndexed { index, step ->
+                            if (index == 0) step.copy(avgHeartRate = 120, maxHeartRate = 155) else step
+                        },
+                )
+            }
+
+        store.save(SavedSession(result, workout = workout))
+
+        val steps =
+            readJson(File(directory, "${result.startedAtMs}.json.gz")).getJSONObject("workout").getJSONArray("steps")
+        assertEquals(120, steps.getJSONObject(0).getInt("avgHeartRate"))
+        assertEquals(155, steps.getJSONObject(0).getInt("maxHeartRate"))
+        assertFalse(steps.getJSONObject(1).has("avgHeartRate"))
+        assertFalse(steps.getJSONObject(1).has("maxHeartRate"))
+        assertEquals(workout, store.load().single().workout)
+    }
+
+    @Test
+    fun `old workout files without step heart rate still load`() {
+        val directory = folder.newFolder()
+        val store = SessionStore(directory)
+        val result = realSession()
+        val workout =
+            workoutRecord().let { record ->
+                record.copy(steps = record.steps.map { it.copy(avgHeartRate = 120, maxHeartRate = 155) })
+            }
+        store.save(SavedSession(result, workout = workout))
+        val file = File(directory, "${result.startedAtMs}.json.gz")
+        val json = readJson(file)
+        val steps = json.getJSONObject("workout").getJSONArray("steps")
+        for (index in 0 until steps.length()) {
+            steps.getJSONObject(index).remove("avgHeartRate")
+            steps.getJSONObject(index).remove("maxHeartRate")
+        }
+        writeJson(file, json)
+
+        val loaded = store.load().single().workout!!
+        assertTrue(loaded.steps.all { it.avgHeartRate == null && it.maxHeartRate == null })
+    }
+
+    @Test
     fun `benchmark attempts are saved permanent and reading permanent skips the rest`() {
         val directory = folder.newFolder()
         val store = SessionStore(directory)

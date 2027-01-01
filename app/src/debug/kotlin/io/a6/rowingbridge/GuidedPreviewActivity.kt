@@ -19,6 +19,7 @@ import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.workout.Abilities
 import io.a6.rowingbridge.workout.Goal
 import io.a6.rowingbridge.workout.GuideState
+import io.a6.rowingbridge.workout.MaxHeartRate
 import io.a6.rowingbridge.workout.Reading
 import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.Workout
@@ -31,8 +32,8 @@ import io.a6.rowingbridge.workout.stepTestWatts
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Debug-only preview of the guided screen at any moment of a simulated 5,000 m workout. */
 class GuidedPreviewActivity : ComponentActivity() {
@@ -115,7 +116,8 @@ private class PreviewSimulation(
     private val slow: Boolean,
 ) {
     private val tracker = SessionTracker().apply { heartRate = 140 }
-    private val engine = WorkoutEngine(workout)
+    private val engine = WorkoutEngine(workout, maxHeartRate = MaxHeartRate(185, tested = true))
+    private var heartRate = 140.0
     private var guide = engine.update(Reading(0.0, 0.0, 0, 0.0, 0.0))
     private var timeSec = 0.0
     private var distanceM = 0.0
@@ -161,7 +163,14 @@ private class PreviewSimulation(
             strokeClock -= 1.0
             strokes++
         }
-        tracker.heartRate = (140 + 25 * sin(timeSec / 20.0)).roundToInt()
+        val heartTarget =
+            when (step.kind) {
+                StepKind.WORK -> 170.0
+                StepKind.EASY -> 115.0
+                else -> 140.0
+            }
+        heartRate += (heartTarget - heartRate) * (1 - exp(-dt / HEART_RATE_TAU_SEC))
+        tracker.heartRate = heartRate.roundToInt()
         tracker.add(
             Telemetry(
                 timeMs = (timeSec * 1000).toLong(),
@@ -190,5 +199,6 @@ private class PreviewSimulation(
 
     private companion object {
         const val PREVIEW_STEP_SEC = 0.25
+        const val HEART_RATE_TAU_SEC = 30.0
     }
 }

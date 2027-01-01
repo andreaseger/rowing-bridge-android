@@ -265,6 +265,8 @@ class SessionStore(
                     above = step.optionalDouble("above"),
                     avgWatts = step.doubleOrZero("avgWatts"),
                     avgSpm = step.doubleOrZero("avgSpm"),
+                    avgHeartRate = step.optionalInt("avgHeartRate"),
+                    maxHeartRate = step.optionalInt("maxHeartRate"),
                 )
             }
         val plannedWatts =
@@ -296,21 +298,26 @@ class SessionStore(
             }
         }
 
-    private fun encodeStepRecord(step: StepRecord): JSONObject =
-        JSONObject()
-            .put("kind", step.kind.name)
-            .put("watts", step.target.watts.finite())
-            .put("spm", step.target.spm)
-            .put("judgedBy", step.judgedBy.name)
-            .put("startSec", step.startSec.finite())
-            .put("endSec", step.endSec.finite())
-            .put("startM", step.startM.finite())
-            .put("endM", step.endM.finite())
-            .put("complete", step.complete)
-            .put("inChannel", step.inChannel?.finite() ?: JSONObject.NULL)
-            .put("above", step.above?.finite() ?: JSONObject.NULL)
-            .put("avgWatts", step.avgWatts.finite())
-            .put("avgSpm", step.avgSpm.finite())
+    private fun encodeStepRecord(step: StepRecord): JSONObject {
+        val json =
+            JSONObject()
+                .put("kind", step.kind.name)
+                .put("watts", step.target.watts.finite())
+                .put("spm", step.target.spm)
+                .put("judgedBy", step.judgedBy.name)
+                .put("startSec", step.startSec.finite())
+                .put("endSec", step.endSec.finite())
+                .put("startM", step.startM.finite())
+                .put("endM", step.endM.finite())
+                .put("complete", step.complete)
+                .put("inChannel", step.inChannel?.finite() ?: JSONObject.NULL)
+                .put("above", step.above?.finite() ?: JSONObject.NULL)
+                .put("avgWatts", step.avgWatts.finite())
+                .put("avgSpm", step.avgSpm.finite())
+        step.avgHeartRate?.let { json.put("avgHeartRate", it) }
+        step.maxHeartRate?.let { json.put("maxHeartRate", it) }
+        return json
+    }
 
     private fun encodeSplit(split: Split) =
         JSONObject()

@@ -18,6 +18,7 @@ import io.a6.rowingbridge.session.Recording
 import io.a6.rowingbridge.session.SessionResult
 import io.a6.rowingbridge.session.SessionTracker
 import io.a6.rowingbridge.workout.GuideState
+import io.a6.rowingbridge.workout.MaxHeartRate
 import io.a6.rowingbridge.workout.Reading
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutEngine
@@ -88,6 +89,7 @@ class Bridge(
     /** Keeps the process running while there is a session. */
     private val keepAlive: (Boolean) -> Unit,
     private val saveSession: (SessionResult, WorkoutRecord?) -> Unit,
+    private val maxHeartRate: () -> MaxHeartRate? = { null },
     private val background: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private enum class Broadcast { OFF, ON_AIR, FAILED }
@@ -117,9 +119,10 @@ class Bridge(
         val recorder: Recorder?,
         workout: Workout?,
         adjust: Boolean = false,
+        maxHeartRate: MaxHeartRate? = null,
     ) {
         val tracker = SessionTracker()
-        val engine = workout?.let { WorkoutEngine(it, adjust) }
+        val engine = workout?.let { WorkoutEngine(it, adjust, maxHeartRate) }
         var guide: GuideState? = engine?.update(Reading(0.0, 0.0, 0, 0.0, 0.0))
         var source = ""
 
@@ -148,6 +151,7 @@ class Bridge(
                 recorder = if (settings.value.record) Recorder() else null,
                 workout = workout,
                 adjust = settings.value.adjustWhileRowing,
+                maxHeartRate = maxHeartRate(),
             )
         this.session = session
         liveState.value = LiveView()

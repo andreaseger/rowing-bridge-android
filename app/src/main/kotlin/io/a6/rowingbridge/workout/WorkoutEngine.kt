@@ -4,6 +4,7 @@ import io.a6.rowingbridge.Zone
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class Reading(
     val timeSec: Double,
@@ -67,11 +68,13 @@ data class GuideState(
     val workout: Workout,
     val canSkip: Boolean = false,
     val adjustedPercent: Int = 0,
+    val recoverTo: Int? = null,
 )
 
 class WorkoutEngine(
     workout: Workout,
     private val adjust: Boolean = false,
+    private val maxHeartRate: MaxHeartRate? = null,
 ) {
     private val originalSteps = workout.steps
     private val originalAbilities = workout.abilities
@@ -83,6 +86,7 @@ class WorkoutEngine(
     private val stepStates = List(steps.size) { StepState() }
     private val positions = ArrayDeque<Position>()
     private val recentStrokes = ArrayDeque<GuidedStroke>()
+    private val heartRateTarget: Int? = maxHeartRate?.let { (it.bpm * HEART_RATE_REST_SHARE).roundToInt() }
 
     private var started = false
     private var stepIndex = 0
@@ -116,6 +120,10 @@ class WorkoutEngine(
             lastTime = time
             lastDistance = distance
             recordPosition(time, distance)
+        }
+        if (!finished) {
+            collectHeartRate(reading.heartRate)
+            adjustRest(reading.heartRate)
         }
         return state(reading)
     }
@@ -186,6 +194,13 @@ class WorkoutEngine(
                     above = if (share) above.toDouble() / judged else null,
                     avgWatts = if (hasStrokes) watts / strokes else 0.0,
                     avgSpm = if (hasStrokes) spm / strokes else 0.0,
+                    avgHeartRate =
+                        if (state.heartRateCount > 0) {
+                            (state.heartRateSum.toDouble() / state.heartRateCount).roundToInt()
+                        } else {
+                            null
+                        },
+                    maxHeartRate = state.heartRateMax,
                 )
         }
         return WorkoutRecord(
@@ -196,6 +211,159 @@ class WorkoutEngine(
             plannedWorkSteps,
             plannedWatts,
         )
+    }
+
+    private fun collectHeartRate(heartRate: Int?) {
+        if (heartRate == null) return
+        val state = stepStates[stepIndex]
+        state.heartRateSum += heartRate
+        state.heartRateCount++
+        state.heartRateMax = maxOf(state.heartRateMax ?: heartRate, heartRate)
+    }
+
+    private fun adjustRest(heartRate: Int?) {
+        val max = maxHeartRate ?: return
+        val target = heartRateTarget ?: return
+        if (!restFollowsHeart()) return
+        val step = steps[stepIndex]
+        val state = stepStates[stepIndex]
+        if (state.heartReleased) return
+        val time = lastTime
+        val distance = lastDistance
+        if (heartRate == null) {
+            state.heartRecoveredSince = null
+            return
+        }
+        val remainingSec = remainingSeconds(step, state, time, distance)
+        if ((countdownStepIndex == stepIndex && countdownValue != null) || remainingSec <= COUNTDOWN_FROM) return
+        if (heartRate <= target) {
+            val since = state.heartRecoveredSince ?: time.also { state.heartRecoveredSince = it }
+            if (time - since >= HEART_RECOVERED_SEC && restHalfDone(stepIndex, state, time, distance)) {
+                if (remainingSec > COUNTDOWN_FROM) shortenRest(stepIndex, step, state, time, distance)
+                state.heartReleased = true
+            }
+        } else {
+            state.heartRecoveredSince = null
+            if (max.tested && remainingSec < HEART_REST_HOLD_SEC) {
+                extendRest(stepIndex, step, state, time, distance)
+            }
+        }
+    }
+
+    private fun remainingSeconds(
+        step: Step,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ): Double {
+        val remaining = remainingFor(step, state, time, distance)
+        return secondsToNext(step, state, remaining, time, distance)
+    }
+
+    private fun restHalfDone(
+        index: Int,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ): Boolean =
+        when (val end = originalSteps[index].end) {
+            is StepEnd.Distance -> {
+                distance - (state.startM ?: distance) >= end.meters / 2
+            }
+
+            is StepEnd.Time -> {
+                time - (state.startSec ?: time) >= end.seconds / 2
+            }
+
+            is StepEnd.Goal -> {
+                false
+            }
+        }
+
+    private fun shortenRest(
+        index: Int,
+        step: Step,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ) {
+        val keep = COUNTDOWN_FROM.toDouble()
+        val end =
+            when (step.end) {
+                is StepEnd.Time -> {
+                    StepEnd.Time(time - (state.startSec ?: time) + keep)
+                }
+
+                is StepEnd.Distance -> {
+                    val speed = recentSpeed(time) ?: targetSpeed(step)
+                    StepEnd.Distance(distance - (state.startM ?: distance) + keep * speed)
+                }
+
+                is StepEnd.Goal -> {
+                    return
+                }
+            }
+        setStepEnd(index, end)
+    }
+
+    private fun extendRest(
+        index: Int,
+        step: Step,
+        state: StepState,
+        time: Double,
+        distance: Double,
+    ) {
+        val planned = originalSteps[index].end
+        val end =
+            when (val current = step.end) {
+                is StepEnd.Time -> {
+                    if (planned !is StepEnd.Time) return
+                    val elapsed = time - (state.startSec ?: time)
+                    val limit = planned.seconds * HEART_REST_MAX_SHARE
+                    val next = min(elapsed + HEART_REST_HOLD_SEC, limit)
+                    if (next > current.seconds) StepEnd.Time(next) else return
+                }
+
+                is StepEnd.Distance -> {
+                    if (planned !is StepEnd.Distance) return
+                    val elapsed = distance - (state.startM ?: distance)
+                    val speed = recentSpeed(time) ?: targetSpeed(step)
+                    val limit = planned.meters * HEART_REST_MAX_SHARE
+                    val next = min(elapsed + HEART_REST_HOLD_SEC * speed, limit)
+                    if (next > current.meters) StepEnd.Distance(next) else return
+                }
+
+                is StepEnd.Goal -> {
+                    return
+                }
+            }
+        setStepEnd(index, end)
+    }
+
+    private fun setStepEnd(
+        index: Int,
+        end: StepEnd,
+    ) {
+        steps = steps.mapIndexed { itemIndex, item -> if (itemIndex == index) item.copy(end = end) else item }
+        currentWorkout = currentWorkout.copy(steps = steps)
+    }
+
+    private fun restFollowsHeart(): Boolean =
+        (workout.type == WorkoutType.REPEATS_500 || workout.type == WorkoutType.PYRAMID) &&
+            steps[stepIndex].kind == StepKind.EASY &&
+            steps.getOrNull(stepIndex + 1)?.kind == StepKind.WORK
+
+    private fun recoverTarget(
+        reading: Reading,
+        state: StepState,
+        countdown: Int?,
+        secondsToNext: Double,
+    ): Int? {
+        // Without a tested maximum the rest doesn't wait, so it shouldn't promise to.
+        if (finished || maxHeartRate?.tested != true || !restFollowsHeart()) return null
+        if (state.heartReleased || reading.heartRate == null || countdown != null) return null
+        if (secondsToNext <= COUNTDOWN_FROM) return null
+        return heartRateTarget
     }
 
     private fun start(reading: Reading) {
@@ -849,6 +1017,7 @@ class WorkoutEngine(
         val secondsToGoal = secondsToGoal(time)
         val stepElapsed = time - (state.startSec ?: time)
 
+        val recoverTo = recoverTarget(reading, state, countdown, secondsToNext)
         val active = activeNudge
         if (active != null && time - active.atSec >= NUDGE_SHOW_SEC) activeNudge = null
         val nudge = chooseNudge(state, step, remaining, zone, averageZone, stepElapsed, countdown, time)
@@ -893,6 +1062,7 @@ class WorkoutEngine(
             workout = currentWorkout,
             canSkip = workout.type == WorkoutType.STEP_TEST && !finished && step.kind == StepKind.WORK,
             adjustedPercent = adjustmentPercent,
+            recoverTo = recoverTo,
         )
     }
 
@@ -930,6 +1100,11 @@ class WorkoutEngine(
         var lastNudgeSec: Double? = null
         var justFinishGiven = false
         var lastPushGiven = false
+        var heartRateSum = 0L
+        var heartRateCount = 0
+        var heartRateMax: Int? = null
+        var heartReleased = false
+        var heartRecoveredSince: Double? = null
     }
 
     private data class StrokeValues(
@@ -976,6 +1151,10 @@ class WorkoutEngine(
         const val STEP_TEST_LOW_SKIP_SEC = 15.0
         const val ADJUST_STEP_PERCENT = 3
         const val MAX_ADJUST_PERCENT = 9
+        const val HEART_RATE_REST_SHARE = 0.7
+        const val HEART_RECOVERED_SEC = 5.0
+        const val HEART_REST_HOLD_SEC = 15.0
+        const val HEART_REST_MAX_SHARE = 1.5
         private const val FALLBACK_SPEED = 4.0
     }
 }
