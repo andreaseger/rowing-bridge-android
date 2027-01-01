@@ -22,6 +22,7 @@ import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.StepProgress
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutEngine
+import io.a6.rowingbridge.workout.WorkoutType
 import io.a6.rowingbridge.workout.tolerance
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlin.math.ceil
@@ -48,22 +49,80 @@ data class TargetTexts(
 private const val MAIN_PART = "Main part"
 
 fun stepName(state: GuideState): String =
-    when (state.step.kind) {
-        StepKind.WARM_UP -> "Warm-up"
-        StepKind.WORK -> if (state.intervals == 1) MAIN_PART else "Interval ${state.interval} of ${state.intervals}"
-        StepKind.STEADY -> "Steady"
-        StepKind.EASY -> "Easy rowing"
-        StepKind.COOLDOWN -> "Cooldown"
-    }
+    when {
+        state.workout.type == WorkoutType.COOPER && state.step.kind == StepKind.WORK -> {
+            "12-minute test"
+        }
+
+        state.workout.type == WorkoutType.STEP_TEST && state.step.kind == StepKind.WORK -> {
+            val number =
+                state.workout.steps
+                    .take(state.stepIndex + 1)
+                    .count { it.kind == StepKind.WORK }
+            "Step $number of ${state.intervals}"
+        }
+
+        else -> {
+            when (state.step.kind) {
+                StepKind.WARM_UP -> {
+                    "Warm-up"
+                }
+
+                StepKind.WORK -> {
+                    if (state.intervals == 1) MAIN_PART else "Interval ${state.interval} of ${state.intervals}"
+                }
+
+                StepKind.STEADY -> {
+                    "Steady"
+                }
+
+                StepKind.EASY -> {
+                    "Easy rowing"
+                }
+
+                StepKind.COOLDOWN -> {
+                    "Cooldown"
+                }
+            }
+        }
+    } + adjustmentSuffix(state.adjustedPercent)
 
 fun nextIntervalName(state: GuideState): String {
-    if (state.intervals == 1) return "$MAIN_PART is next"
-    val next =
-        state.workout.steps
-            .take(state.stepIndex + 1)
-            .count { it.kind == StepKind.WORK } + 1
-    return "Interval $next of ${state.intervals} is next"
+    val base =
+        when {
+            state.workout.type == WorkoutType.COOPER -> {
+                "12-minute test is next"
+            }
+
+            state.intervals == 1 -> {
+                "$MAIN_PART is next"
+            }
+
+            state.workout.type == WorkoutType.STEP_TEST -> {
+                val next =
+                    state.workout.steps
+                        .take(state.stepIndex + 1)
+                        .count { it.kind == StepKind.WORK } + 1
+                "Step $next of ${state.intervals} is next"
+            }
+
+            else -> {
+                val next =
+                    state.workout.steps
+                        .take(state.stepIndex + 1)
+                        .count { it.kind == StepKind.WORK } + 1
+                "Interval $next of ${state.intervals} is next"
+            }
+        }
+    return base + adjustmentSuffix(state.adjustedPercent)
 }
+
+private fun adjustmentSuffix(percent: Int): String =
+    when {
+        percent < 0 -> " · ${-percent}% easier"
+        percent > 0 -> " · $percent% harder"
+        else -> ""
+    }
 
 fun cueVerb(
     cue: Cue,

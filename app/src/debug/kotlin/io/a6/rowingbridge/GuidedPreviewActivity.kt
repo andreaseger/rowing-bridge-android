@@ -24,7 +24,10 @@ import io.a6.rowingbridge.workout.StepKind
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutEngine
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.cooperTest
 import io.a6.rowingbridge.workout.plan
+import io.a6.rowingbridge.workout.stepTest
+import io.a6.rowingbridge.workout.stepTestWatts
 import io.a6.rowingbridge.workout.wattsToPace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -46,7 +49,21 @@ class GuidedPreviewActivity : ComponentActivity() {
                 beeps = false,
                 theme = if (light) ThemeMode.LIGHT else ThemeMode.DARK,
             )
-        val workout = plan(type, Goal.Distance(5000), Abilities(112.0, 150.0))
+        val abilities = Abilities(112.0, 150.0)
+        val workout =
+            when (type) {
+                WorkoutType.COOPER -> {
+                    cooperTest(150.0, abilities)
+                }
+
+                WorkoutType.STEP_TEST -> {
+                    stepTest(stepTestWatts(abilities), abilities)
+                }
+
+                else -> {
+                    plan(type, Goal.Distance(5000), abilities)
+                }
+            }
         setContent {
             RowingBridgeTheme(settings.theme) {
                 val simulation = remember { PreviewSimulation(workout, slow) }
@@ -67,6 +84,7 @@ class GuidedPreviewActivity : ComponentActivity() {
                         ant = AntStatus.ON_AIR,
                         onAllowStick = {},
                         onStop = {},
+                        onSkip = { snapshot = simulation.skip() },
                     )
                 }
             }
@@ -115,6 +133,11 @@ private class PreviewSimulation(
             snapshot = step(PREVIEW_STEP_SEC)
         }
         return snapshot
+    }
+
+    fun skip(): Pair<GuideState, LiveView> {
+        engine.skipToCooldown()?.let { guide = it }
+        return guide to tracker.live()
     }
 
     fun step(dt: Double): Pair<GuideState, LiveView> {

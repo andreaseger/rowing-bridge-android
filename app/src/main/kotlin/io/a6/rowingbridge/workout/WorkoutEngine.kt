@@ -64,12 +64,20 @@ data class GuideState(
     val secondsSinceFinish: Double,
     val timeSec: Double,
     val workout: Workout,
+    val canSkip: Boolean = false,
+    val adjustedPercent: Int = 0,
 )
 
 class WorkoutEngine(
-    val workout: Workout,
+    workout: Workout,
+    private val adjust: Boolean = false,
 ) {
-    private val steps = workout.steps
+    private val originalSteps = workout.steps
+    private val originalAbilities = workout.abilities
+    private var steps = workout.steps
+    private var currentWorkout = workout
+    val workout: Workout
+        get() = currentWorkout
     private val intervals = steps.count { it.kind == StepKind.WORK }
     private val stepStates = List(steps.size) { StepState() }
     private val positions = ArrayDeque<Position>()
@@ -88,6 +96,7 @@ class WorkoutEngine(
     private var judgedWork = 0
     private var inChannelWork = 0
     private var streak = 0
+    private var adjustmentPercent = 0
 
     private var countdownStepIndex: Int? = null
     private var countdownValue: Int? = null
@@ -126,7 +135,7 @@ class WorkoutEngine(
             val step = steps[index]
             val state = stepStates[index]
             val startSec = state.startSec ?: continue
-            val complete = finished || index < stepIndex
+            val ended = finished || index < stepIndex
             var strokes = state.strokes
             var watts = state.strokeWatts
             var spm = state.strokeSpm
@@ -166,10 +175,10 @@ class WorkoutEngine(
                     target = step.target,
                     judgedBy = step.judgedBy,
                     startSec = startSec,
-                    endSec = if (complete) state.endSec ?: lastTime else lastTime,
+                    endSec = if (ended) state.endSec ?: lastTime else lastTime,
                     startM = state.startM ?: lastDistance,
-                    endM = if (complete) state.endM ?: lastDistance else lastDistance,
-                    complete = complete,
+                    endM = if (ended) state.endM ?: lastDistance else lastDistance,
+                    complete = ended && !state.skipped,
                     inChannel = if (share) inChannel.toDouble() / judged else null,
                     above = if (share) above.toDouble() / judged else null,
                     avgWatts = if (hasStrokes) watts / strokes else 0.0,
@@ -218,6 +227,7 @@ class WorkoutEngine(
             val state = stepStates[stepIndex]
             state.endSec = time
             state.endM = distance
+            adjustAfter(stepIndex)
             if (stepIndex == steps.lastIndex) {
                 finished = true
                 finishTime = time
@@ -229,6 +239,70 @@ class WorkoutEngine(
             next.startM = distance
             cursor = boundary
         }
+    }
+
+    private fun adjustAfter(index: Int) {
+        if (!adjust || workout.type.benchmark) return
+        val step = steps[index]
+        if (step.kind != StepKind.WORK || step.judgedBy != Measure.POWER) return
+        val state = stepStates[index]
+        if (state.judged == 0) return
+        val delta =
+            when {
+                (state.judged - state.inChannel - state.above) * 2 > state.judged -> {
+                    -ADJUST_STEP_PERCENT
+                }
+
+                state.above * 2 > state.judged -> {
+                    ADJUST_STEP_PERCENT
+                }
+
+                else -> {
+                    0
+                }
+            }
+        if (delta == 0) return
+        val next = (adjustmentPercent + delta).coerceIn(-MAX_ADJUST_PERCENT, MAX_ADJUST_PERCENT)
+        if (next == adjustmentPercent) return
+        adjustmentPercent = next
+        steps =
+            steps.mapIndexed { stepIndex, item ->
+                if (stepIndex > index && item.kind == StepKind.WORK && item.judgedBy == Measure.POWER) {
+                    val original = originalSteps[stepIndex]
+                    item.copy(
+                        target = item.target.copy(watts = original.target.watts * (1.0 + next / 100.0)),
+                    )
+                } else {
+                    item
+                }
+            }
+        currentWorkout =
+            currentWorkout.copy(
+                steps = steps,
+                abilities =
+                    originalAbilities
+                        .copy(intervalWatts = originalAbilities.intervalWatts * (1.0 + next / 100.0)),
+            )
+    }
+
+    /** Ends the current step now and jumps to the first cooldown, if there is one. */
+    fun skipToCooldown(): GuideState? {
+        if (!started || finished) return null
+        if (steps[stepIndex].kind == StepKind.COOLDOWN) return null
+        val target = steps.indices.firstOrNull { it > stepIndex && steps[it].kind == StepKind.COOLDOWN } ?: return null
+        val state = stepStates[stepIndex]
+        state.endSec = lastTime
+        state.endM = lastDistance
+        for (index in stepIndex until target) stepStates[index].skipped = true
+        stepIndex = target
+        val next = stepStates[target]
+        next.startSec = lastTime
+        next.startM = lastDistance
+        pending = null
+        activeNudge = null
+        countdownStepIndex = null
+        countdownValue = null
+        return state(Reading(lastTime, lastDistance, lastStrokes, 0.0, 0.0))
     }
 
     private fun boundaryFraction(
@@ -335,7 +409,7 @@ class WorkoutEngine(
             state.recent.addLast(StrokeValues(stroke.watts, stroke.spm))
             while (state.recent.size > ZONE_STROKE_COUNT) state.recent.removeFirst()
         }
-        if (step.kind == StepKind.WORK && judged && !afterFinish) {
+        if (step.kind == StepKind.WORK && judged && !afterFinish && !state.skipped) {
             state.judged++
             judgedWork++
             when (zone) {
@@ -366,7 +440,7 @@ class WorkoutEngine(
     ): Zone {
         if (finished && stroke.timeSec >= finishTime) return Zone.NONE
         val start = state.startSec ?: stroke.timeSec
-        val grace = if (step.kind == StepKind.WORK) WORK_GRACE_SEC else OTHER_GRACE_SEC
+        val grace = graceFor(step)
         if (stroke.timeSec - start < grace) return Zone.NONE
         return zoneFor(step, stroke.watts, stroke.spm)
     }
@@ -404,11 +478,13 @@ class WorkoutEngine(
     ): Zone {
         if (finished) return Zone.NONE
         val start = state.startSec ?: time
-        val grace = if (step.kind == StepKind.WORK) WORK_GRACE_SEC else OTHER_GRACE_SEC
+        val grace = graceFor(step)
         if (time - start < grace) return Zone.NONE
         if (step.kind == StepKind.WORK && time - lastStrokeTime >= STOP_SEC) return Zone.LOW
         return average
     }
+
+    private fun graceFor(step: Step): Double = if (step.kind == StepKind.WORK) WORK_GRACE_SEC else OTHER_GRACE_SEC
 
     private fun recordPosition(
         time: Double,
@@ -679,6 +755,7 @@ class WorkoutEngine(
         countdown: Int?,
         time: Double,
     ): Nudge? {
+        if (workout.type == WorkoutType.STEP_TEST) return null
         if (finished || step.kind != StepKind.WORK) return null
         if (stepElapsed < NUDGE_MIN_STEP_ELAPSED_SEC) return null
         if (displayedZone != Zone.LOW) return null
@@ -736,7 +813,7 @@ class WorkoutEngine(
     ): Cue {
         if (finished) return Cue.DONE
         if (step.kind != StepKind.WORK) return if (zone == Zone.HIGH) Cue.EASE else Cue.EASY
-        if (time - (state.startSec ?: time) < WORK_GRACE_SEC) return Cue.BUILD
+        if (time - (state.startSec ?: time) < graceFor(step)) return Cue.BUILD
         return when (zone) {
             Zone.LOW -> Cue.PUSH
             Zone.HIGH -> Cue.EASE
@@ -753,6 +830,15 @@ class WorkoutEngine(
         val averageZone = if (finished) Zone.NONE else averageZone(step, state)
         val zone = displayedZone(time, step, state, averageZone)
         updateBelowAndSlipping(state, averageZone, zone, time)
+        val belowSince = state.belowSinceSec
+        if (workout.type == WorkoutType.STEP_TEST &&
+            !finished &&
+            step.kind == StepKind.WORK &&
+            belowSince != null &&
+            time - belowSince >= STEP_TEST_LOW_SKIP_SEC
+        ) {
+            skipToCooldown()?.let { return it }
+        }
         val progress = progressFor(step, state, time, distance)
         val secondsToNext = secondsToNext(step, state, remaining, time, distance)
         val countdown = updateCountdown(time, secondsToNext)
@@ -771,7 +857,7 @@ class WorkoutEngine(
             steps.indices.map { index ->
                 val item = stepStates[index]
                 val score =
-                    if (steps[index].kind == StepKind.WORK && item.judged > 0) {
+                    if (steps[index].kind == StepKind.WORK && !item.skipped && item.judged > 0) {
                         item.inChannel.toDouble() / item.judged
                     } else {
                         null
@@ -799,7 +885,9 @@ class WorkoutEngine(
             finished = finished,
             secondsSinceFinish = if (finished) max(0.0, time - finishTime) else 0.0,
             timeSec = time,
-            workout = workout,
+            workout = currentWorkout,
+            canSkip = workout.type == WorkoutType.STEP_TEST && !finished && step.kind == StepKind.WORK,
+            adjustedPercent = adjustmentPercent,
         )
     }
 
@@ -827,6 +915,7 @@ class WorkoutEngine(
         var judged = 0
         var inChannel = 0
         var above = 0
+        var skipped = false
         val recent = ArrayDeque<StrokeValues>()
         var hadInChannel = false
         var slippingPending = false
@@ -879,6 +968,9 @@ class WorkoutEngine(
         const val LAST_PUSH_METERS = 100.0
         const val LAST_PUSH_SECONDS = 20.0
         const val JUST_FINISH_SEC = 30.0
+        const val STEP_TEST_LOW_SKIP_SEC = 15.0
+        const val ADJUST_STEP_PERCENT = 3
+        const val MAX_ADJUST_PERCENT = 9
         private const val FALLBACK_SPEED = 4.0
     }
 }

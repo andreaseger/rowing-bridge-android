@@ -8,6 +8,7 @@ import io.a6.rowingbridge.workout.StepProgress
 import io.a6.rowingbridge.workout.WorkoutType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,5 +126,66 @@ class GuideTrackTest {
         assertEquals(0.0, extrapolationSec(start, start - 1), 0.0)
         assertEquals(0.25, extrapolationSec(start, start + 250_000_000L), 1e-9)
         assertEquals(0.5, extrapolationSec(start, start + 2_000_000_000L), 1e-9)
+    }
+
+    @Test
+    fun `skipped steps take no time and show no score`() {
+        val skippedWorkout = testWorkout(warmUp, work, work, coolDown, goal = Goal.Distance(500))
+        val state =
+            testState(
+                skippedWorkout,
+                stepIndex = 3,
+                interval = 0,
+                steps =
+                    listOf(
+                        StepProgress(startSec = 0.0, endSec = 40.0),
+                        StepProgress(startSec = 40.0, endSec = 50.0),
+                        StepProgress(),
+                        StepProgress(startSec = 50.0),
+                    ),
+                timeSec = 50.0,
+                progress = 0.0,
+                secondsToNext = 30.0,
+                secondsToGoal = 30.0,
+            )
+        val steps = trackSteps(state, 50.0)
+        assertEquals(4, steps.size)
+        assertEquals(50.0, steps[2].startSec, 0.0)
+        assertEquals(50.0, steps[2].endSec, 0.0)
+        assertEquals(80.0, steps[3].endSec, 0.0)
+        assertEquals(80.0, trackGoalSec(state, steps), 0.0)
+
+        val layout = stripLayout(state)
+        assertEquals(4, layout.bars.size)
+        assertEquals(layout.bars[2].startFraction, layout.bars[2].endFraction, 0.0f)
+        assertNull(stripBarLabel(state, layout.bars[2]))
+    }
+
+    @Test
+    fun `a finished plan can contain skipped steps`() {
+        val skippedWorkout = testWorkout(warmUp, work, work, coolDown, goal = Goal.Distance(500))
+        val state =
+            testState(
+                skippedWorkout,
+                stepIndex = 3,
+                steps =
+                    listOf(
+                        StepProgress(startSec = 0.0, endSec = 40.0),
+                        StepProgress(startSec = 40.0, endSec = 50.0),
+                        StepProgress(),
+                        StepProgress(startSec = 50.0, endSec = 110.0),
+                    ),
+                finished = true,
+                timeSec = 110.0,
+                progress = 1.0,
+                secondsToNext = 0.0,
+                secondsToGoal = 0.0,
+            )
+        val steps = trackSteps(state, 110.0)
+        assertEquals(50.0, steps[2].endSec, 0.0)
+        assertEquals(110.0, trackGoalSec(state, steps), 0.0)
+        val layout = stripLayout(state)
+        assertNull(layout.markerFraction)
+        assertNull(stripBarLabel(state, layout.bars[2]))
     }
 }

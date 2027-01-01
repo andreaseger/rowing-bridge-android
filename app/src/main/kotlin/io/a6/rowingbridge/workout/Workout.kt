@@ -41,7 +41,21 @@ sealed interface Goal {
     ) : Goal
 }
 
-enum class WorkoutType { STEADY, RATE_LADDER, REPEATS_500 }
+enum class WorkoutType { STEADY, RATE_LADDER, REPEATS_500, PYRAMID, SPRINTS, SURPRISE, COOPER, STEP_TEST }
+
+val WorkoutType.benchmark: Boolean
+    get() =
+        when (this) {
+            WorkoutType.COOPER, WorkoutType.STEP_TEST -> true
+
+            WorkoutType.STEADY,
+            WorkoutType.RATE_LADDER,
+            WorkoutType.REPEATS_500,
+            WorkoutType.PYRAMID,
+            WorkoutType.SPRINTS,
+            WorkoutType.SURPRISE,
+            -> false
+        }
 
 data class Workout(
     val type: WorkoutType,

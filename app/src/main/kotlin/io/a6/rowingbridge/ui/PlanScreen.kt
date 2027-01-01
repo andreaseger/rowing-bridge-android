@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,9 +77,11 @@ import io.a6.rowingbridge.workout.Planner
 import io.a6.rowingbridge.workout.Profile
 import io.a6.rowingbridge.workout.StepEnd
 import io.a6.rowingbridge.workout.StepKind
-import io.a6.rowingbridge.workout.Tuning
+import io.a6.rowingbridge.workout.Suggestion
 import io.a6.rowingbridge.workout.Workout
 import io.a6.rowingbridge.workout.WorkoutType
+import io.a6.rowingbridge.workout.benchmark
+import io.a6.rowingbridge.workout.intervals
 import io.a6.rowingbridge.workout.plan
 import io.a6.rowingbridge.workout.planTuningLine
 import io.a6.rowingbridge.workout.suggest
@@ -122,26 +125,36 @@ fun PlanScreen(
     val error = (phase as? Phase.Setup)?.error
     val planning = settings.planning
     val goal = planning.goal()
+    var surpriseSeed by rememberSaveable { mutableStateOf(0L) }
     val suggestions =
         remember(coach, settings.targets.paceSec) {
-            WorkoutType.entries.associateWith { type ->
+            WorkoutType.entries.filterNot { it.benchmark }.associateWith { type ->
                 coach.suggest(type, settings.targets.paceSec)
             }
         }
     val plans =
-        remember(goal, suggestions, planning.adjustments) {
-            WorkoutType.entries.associateWith { type ->
-                val base = suggestions.getValue(type).abilities
+        remember(goal, suggestions, planning.adjustments, surpriseSeed) {
+            suggestions.mapValues { (type, suggestion) ->
+                val base = suggestion.abilities
                 val factor = 1.0 + planning.adjustment(type) / ADJUST_PERCENT
                 plan(
                     type,
                     goal,
                     Abilities(base.steadyWatts * factor, base.intervalWatts * factor),
+                    if (type == WorkoutType.SURPRISE) surpriseSeed else 0L,
                 )
             }
         }
-    val selected = plans.getValue(planning.type)
-    val suggestion = suggestions.getValue(planning.type)
+    val selectedType = planning.type.takeUnless { it.benchmark } ?: WorkoutType.STEADY
+    val selected = plans.getValue(selectedType)
+    val suggestion = suggestions.getValue(selectedType)
+    val selectType: (WorkoutType) -> Unit = { type ->
+        if (type == WorkoutType.SURPRISE && type == selectedType) {
+            surpriseSeed++
+        } else {
+            onSettings { it.copy(planning = it.planning.copy(type = type)) }
+        }
+    }
     val starter = rememberStartAction(bluetooth, settings.rower, nearbyRowers, selected, onStart)
 
     BackHandler(enabled = connecting != null, onBack = onCancel)
@@ -165,11 +178,9 @@ fun PlanScreen(
                         ) {
                             GoalSection(planning, onSettings)
                             WorkoutChoices(
-                                planning.type,
+                                selectedType,
                                 plans,
-                                onSelect = { type ->
-                                    onSettings { it.copy(planning = it.planning.copy(type = type)) }
-                                },
+                                onSelect = selectType,
                             )
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -178,7 +189,7 @@ fun PlanScreen(
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 PlanCard(selected)
-                                TargetsCard(settings, suggestion.abilities, suggestion.tuning, onSettings)
+                                TargetsCard(selectedType, settings, suggestion, onSettings)
                                 SessionsCard(coach.profile)
                             }
                             StartArea(
@@ -202,14 +213,12 @@ fun PlanScreen(
                     PlanHeader(onBack)
                     GoalSection(planning, onSettings)
                     WorkoutChoices(
-                        planning.type,
+                        selectedType,
                         plans,
-                        onSelect = { type ->
-                            onSettings { it.copy(planning = it.planning.copy(type = type)) }
-                        },
+                        onSelect = selectType,
                     )
                     PlanCard(selected)
-                    TargetsCard(settings, suggestion.abilities, suggestion.tuning, onSettings)
+                    TargetsCard(selectedType, settings, suggestion, onSettings)
                     SessionsCard(coach.profile)
                     StartArea(
                         connecting,
@@ -373,6 +382,11 @@ private val WorkoutType.title: String
             WorkoutType.STEADY -> "Steady"
             WorkoutType.RATE_LADDER -> "Rate ladder"
             WorkoutType.REPEATS_500 -> "500 m repeats"
+            WorkoutType.PYRAMID -> "Pyramid"
+            WorkoutType.SPRINTS -> "Sprints"
+            WorkoutType.SURPRISE -> "Surprise me"
+            WorkoutType.COOPER -> "Cooper test"
+            WorkoutType.STEP_TEST -> "Step test"
         }
 
 private val WorkoutType.tagline: String
@@ -381,6 +395,11 @@ private val WorkoutType.tagline: String
             WorkoutType.STEADY -> "one even piece"
             WorkoutType.RATE_LADDER -> "20, 22, 24 spm"
             WorkoutType.REPEATS_500 -> "hard, then easy"
+            WorkoutType.PYRAMID -> "up and back down"
+            WorkoutType.SPRINTS -> "30 s hard, 30 s easy"
+            WorkoutType.SURPRISE -> "tap again to shuffle"
+            WorkoutType.COOPER -> "12 minutes all out"
+            WorkoutType.STEP_TEST -> "every 2 minutes a bit harder"
         }
 
 @Composable
@@ -391,7 +410,7 @@ private fun WorkoutChoices(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WorkoutType.entries.chunked(2).forEach { row ->
+        plans.keys.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { type ->
                     WorkoutCard(
@@ -467,10 +486,22 @@ private fun PlanCard(
     val main = estimates.filter { it.kind != StepKind.WARM_UP && it.kind != StepKind.COOLDOWN }
     val cooldown = estimates.filter { it.kind == StepKind.COOLDOWN }
     val mainText =
-        if (workout.type == WorkoutType.REPEATS_500) {
-            repeatsText(main)
-        } else {
-            amountText(main, workout.goal)
+        when (workout.type) {
+            WorkoutType.REPEATS_500 -> {
+                repeatsText(main)
+            }
+
+            WorkoutType.PYRAMID -> {
+                pyramidText(main)
+            }
+
+            WorkoutType.SPRINTS -> {
+                sprintsText(main)
+            }
+
+            else -> {
+                amountText(main, workout.goal)
+            }
         }
 
     Card(
@@ -522,6 +553,24 @@ private fun repeatsText(steps: List<StepEstimate>): String {
             .roundToInt()
             .toDouble(),
     )} m"
+}
+
+private fun pyramidText(steps: List<StepEstimate>): String {
+    val work = steps.filter { it.kind == StepKind.WORK }
+    if (work.isEmpty()) return DASH
+    val lowest = work.minOf { it.distanceM }.roundToInt()
+    val highest = work.maxOf { it.distanceM }.roundToInt()
+    val lowText = formatMeters(lowest.toDouble())
+    val highText = formatMeters(highest.toDouble())
+    return if (lowest == highest) "$lowText m" else "$lowText$DASH$highText m"
+}
+
+private fun sprintsText(steps: List<StepEstimate>): String {
+    val work = steps.filter { it.kind == StepKind.WORK }
+    if (work.isEmpty()) return DASH
+    // Rounding to whole metres makes them a second longer or shorter.
+    val seconds = (work.first().durationSec / 5).roundToInt() * 5
+    return "${work.size} × $seconds s"
 }
 
 @Composable
@@ -593,18 +642,18 @@ private fun SessionsCard(
 
 @Composable
 private fun TargetsCard(
+    type: WorkoutType,
     settings: Settings,
-    base: Abilities,
-    tuning: Tuning?,
+    suggestion: Suggestion,
     onSettings: ((Settings) -> Settings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = palette
     val planning = settings.planning
-    val type = planning.type
     val factor = 1.0 + planning.adjustment(type) / ADJUST_PERCENT
+    val base = suggestion.abilities
     val targetWatts =
-        if (type == WorkoutType.REPEATS_500) {
+        if (intervals(type)) {
             base.intervalWatts * factor
         } else {
             base.steadyWatts * factor
@@ -616,7 +665,7 @@ private fun TargetsCard(
             GuideBy.PACE -> "$paceText · $wattsText"
             GuideBy.POWER -> "$wattsText · $paceText"
         }
-    val label = if (type == WorkoutType.REPEATS_500) "Intervals at" else "Steady at"
+    val label = if (intervals(type)) "Intervals at" else "Steady at"
     val adjustment = planning.adjustment(type)
 
     fun changeAdjustment(delta: Int) {
@@ -683,7 +732,7 @@ private fun TargetsCard(
                     )
                 }
             }
-            tuning?.let { line ->
+            suggestion.tuning?.let { line ->
                 Text(
                     planTuningLine(line),
                     Modifier.fillMaxWidth(),
@@ -693,6 +742,13 @@ private fun TargetsCard(
             }
             SwitchRow("Countdown beeps", "Before each interval starts", settings.beeps) { on ->
                 onSettings { it.copy(beeps = on) }
+            }
+            SwitchRow(
+                "Adjust while rowing",
+                "Makes the next intervals easier or harder if needed",
+                settings.adjustWhileRowing,
+            ) { on ->
+                onSettings { it.copy(adjustWhileRowing = on) }
             }
         }
     }

@@ -202,9 +202,11 @@ fun GuidedStrip(
                 }
                 val text = stripBarLabel(state, bar) ?: continue
                 val filled = stripBarFilled(state, bar)
+                val fontSize = if (filled) 19f else 26f
+                val lift = (bar.heightFraction * STRIP_HEIGHT / 2 - fontSize * 0.36f).coerceAtLeast(4f)
                 val textStyle =
                     NumberStyle.copy(
-                        fontSize = ((if (filled) 19f else 26f) * u).toSp(),
+                        fontSize = (fontSize * u).toSp(),
                         color = if (filled) palette.onAccent else palette.ink,
                     )
                 val textWidth =
@@ -218,7 +220,7 @@ fun GuidedStrip(
                         ).size.width
                         .toFloat()
                 if (fitsBar(width, textWidth, 1f * u)) {
-                    label(measurer, text, textStyle, Offset(x + width / 2f, (baseline - 32f) * sy), align = 0.5f)
+                    label(measurer, text, textStyle, Offset(x + width / 2f, (baseline - lift) * sy), align = 0.5f)
                 }
             }
             layout.markerFraction?.let { marker ->

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             ant,
                             onAllowStick = app.usb::requestPermission,
                             onStop = bridge::stop,
+                            onSkip = bridge::skipToCooldown,
                         )
                     } else {
                         LiveScreen(
