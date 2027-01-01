@@ -225,6 +225,26 @@ class BenchmarksTest {
     }
 
     @Test
+    fun `completing every step adds steps on top`() {
+        val watts = listOf(100.0, 120.0, 140.0)
+
+        fun next(step: Int) =
+            stepWatts(
+                Benchmarks(
+                    stepTest =
+                        listOf(
+                            Attempt(1L, WorkoutType.STEP_TEST, watts[step - 1], AttemptDetail.StepTest(step, 3)),
+                        ),
+                    stepWatts = watts,
+                ),
+                Abilities(100.0, 150.0),
+            )
+
+        assertEquals(watts, next(2))
+        assertEquals(watts + listOf(160.0, 180.0), next(3))
+    }
+
+    @Test
     fun `change and best handle a single attempt and ties`() {
         fun step(
             startedAtMs: Long,
@@ -259,7 +279,7 @@ class BenchmarksTest {
         assertNull(previousAttempt(listOf(current), 3L))
         assertEquals(100.0, changeFrom(current, previousAttempt(stored, 3L))!!, 1e-9)
         assertTrue(isNewBest(stored, 3L, 3_000.0))
-        assertTrue(isNewBest(listOf(current), 3L, 3_000.0))
+        assertFalse(isNewBest(listOf(current), 3L, 3_000.0))
         assertFalse(isNewBest(stored, 3L, 2_900.0))
         assertFalse(isNewBest(listOf(previous), 3L, 2_900.0))
     }

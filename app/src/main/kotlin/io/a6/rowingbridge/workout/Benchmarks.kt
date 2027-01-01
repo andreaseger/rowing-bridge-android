@@ -120,12 +120,15 @@ fun previousAttempt(
     startedAtMs: Long,
 ): Attempt? = attempts.firstOrNull { it.startedAtMs < startedAtMs }
 
-/** Whether [value] at [startedAtMs] beats every earlier attempt, ties not included. */
+/** Whether [value] at [startedAtMs] beats every earlier attempt, of which there must be one. */
 fun isNewBest(
     attempts: List<Attempt>,
     startedAtMs: Long,
     value: Double,
-): Boolean = attempts.none { it.startedAtMs < startedAtMs && it.value >= value }
+): Boolean {
+    val earlier = attempts.filter { it.startedAtMs < startedAtMs }
+    return earlier.isNotEmpty() && earlier.all { it.value < value }
+}
 
 /** The best attempt; ties go to the oldest one. */
 fun bestAttempt(attempts: List<Attempt>): Attempt? {
@@ -152,11 +155,22 @@ fun cooperWatts(
     }
 }
 
+/**
+ * The same steps as last time, so the results stay comparable. Who completed all of them gets more on
+ * top, as there would be nothing left to improve.
+ */
 fun stepWatts(
     benchmarks: Benchmarks,
     abilities: Abilities,
-): List<Double> = benchmarks.stepWatts ?: stepTestWatts(abilities)
+): List<Double> {
+    val watts = benchmarks.stepWatts ?: return stepTestWatts(abilities)
+    val detail = benchmarks.stepTest.firstOrNull()?.detail as? AttemptDetail.StepTest
+    if (detail == null || detail.step < watts.size || watts.size < 2) return watts
+    val increase = watts.last() - watts[watts.lastIndex - 1]
+    return watts + List(STEP_TEST_EXTRA_STEPS) { watts.last() + increase * (it + 1) }
+}
 
+private const val STEP_TEST_EXTRA_STEPS = 2
 private const val COOPER_NEXT_PERCENT = 1.02
 private const val COOPER_DEFAULT_INTERVAL_SHARE = 0.9
 private const val COOPER_DEFAULT_STEADY_SHARE = 1.05

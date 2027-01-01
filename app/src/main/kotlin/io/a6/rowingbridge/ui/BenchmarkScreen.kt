@@ -75,7 +75,6 @@ import kotlin.math.roundToInt
 
 private val TABLET_MIN_WIDTH = 600.dp
 private const val PACE_STEP_SEC = 1
-private const val DASH = "–"
 
 @Composable
 fun BenchmarkScreen(
@@ -223,7 +222,8 @@ private fun BenchmarkInstructions(
                     }
 
                     else -> {
-                        "Every 2 minutes the target goes up. Stop when you can't hold it any more. " +
+                        "Every 2 minutes the target goes up. When you can't hold it any more, " +
+                            "tap \"That's my limit\". " +
                             "The steps stay the same every time, so you can compare."
                     }
                 },
@@ -342,11 +342,9 @@ private fun ResultRow(
                 Text(resultText(attempt), style = NumberStyle.copy(fontSize = 20.sp, color = palette.ink))
             }
             val changeColor = if (change != null && change > 0) palette.power else palette.muted
-            Text(
-                if (change == null) DASH else changeText(change, type),
-                style = MaterialTheme.typography.bodySmall,
-                color = changeColor,
-            )
+            if (change != null) {
+                Text(changeText(change, type), style = MaterialTheme.typography.bodySmall, color = changeColor)
+            }
         }
     }
 }
