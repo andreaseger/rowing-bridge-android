@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class GuideBy { PACE, POWER }
+
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** The rower that is connected to without asking. */
@@ -45,6 +47,8 @@ data class Settings(
     val targets: Targets = Targets(),
     val ant: AntConfig = AntConfig(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val guideBy: GuideBy = GuideBy.PACE,
+    val beeps: Boolean = true,
 ) {
     companion object {
         val LAP_CHOICES = listOf(250, 500, 1000, 2000, 5000)
@@ -91,6 +95,8 @@ class SettingsStore(
                                 ?: default.ant.networkKey,
                     ),
                 theme = getString("theme", null)?.let(ThemeMode::valueOf) ?: default.theme,
+                guideBy = getString("guide.by", null)?.let(GuideBy::valueOf) ?: default.guideBy,
+                beeps = getBoolean("beeps", default.beeps),
             )
         }
 
@@ -113,5 +119,7 @@ class SettingsStore(
             putInt("ant.swSupplemental", settings.ant.swSupplemental)
             putString("ant.key", settings.ant.networkKey.takeIf { it != AntConfig.BUILT_IN_KEY })
             putString("theme", settings.theme.name)
+            putString("guide.by", settings.guideBy.name)
+            putBoolean("beeps", settings.beeps)
         }
 }

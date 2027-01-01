@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.a6.rowingbridge.ui.FinishScreen
+import io.a6.rowingbridge.ui.GuidedScreen
 import io.a6.rowingbridge.ui.LiveScreen
 import io.a6.rowingbridge.ui.RowingBridgeTheme
 import io.a6.rowingbridge.ui.SetupScreen
@@ -62,22 +63,36 @@ class MainActivity : ComponentActivity() {
                         nearbyRowers = bridge::nearbyRowers,
                         onSettings = app.settings::update,
                         onAllowStick = app.usb::requestPermission,
-                        onStart = bridge::start,
+                        onStart = { picked -> bridge.start(picked) },
                         onCancel = bridge::stop,
                     )
                 }
 
                 Phase.Live -> {
                     val view by bridge.live.collectAsStateWithLifecycle()
+                    val guide by bridge.guide.collectAsStateWithLifecycle()
                     val rowerConnected by bridge.rowerConnected.collectAsStateWithLifecycle()
-                    LiveScreen(
-                        view,
-                        settings,
-                        rowerConnected,
-                        ant,
-                        onAllowStick = app.usb::requestPermission,
-                        onStop = bridge::stop,
-                    )
+                    val guided = guide
+                    if (guided != null) {
+                        GuidedScreen(
+                            guided,
+                            view,
+                            settings,
+                            rowerConnected,
+                            ant,
+                            onAllowStick = app.usb::requestPermission,
+                            onStop = bridge::stop,
+                        )
+                    } else {
+                        LiveScreen(
+                            view,
+                            settings,
+                            rowerConnected,
+                            ant,
+                            onAllowStick = app.usb::requestPermission,
+                            onStop = bridge::stop,
+                        )
+                    }
                 }
 
                 is Phase.Finished -> {
